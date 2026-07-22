@@ -212,6 +212,20 @@ Toutes les modifications importantes de ce blueprint SPA sont documentées ici.
 
 ---
 
+## [2.9.2]
+### Corrections v2.9.2
+  - CRITIQUE : debut_cycle bloque par spa_snapshot_fait=on (etat fantome).
+    Le demarrage planifie remettait maintenant spa_snapshot_fait a off avant
+    de demarrer, plus besoin de reset manuel entre deux jours.
+  - CRITIQUE : pompe non arretee apres reset. Le reset coupe maintenant
+    physiquement la pompe et le power (sauf si chauffage actif) avant de
+    remettre les etats a zero. Aussi remet spa_duree_objectif a 0.
+  - NOUVEAU : watchdog autonome toutes les heures (trigger time_pattern /1h).
+    Si la pompe tourne sans session active et depasse le seuil, elle est coupee
+    automatiquement meme si la boucle principale n a jamais demarre.
+  - debut_cycle : ajout condition recovery_running=off pour eviter conflit
+    avec un recovery en cours.
+
 ## [2.9.1] 
 ### Corrections v2.9.1
 - NOUVEAU : service de notification configurable. Toutes les notifications
