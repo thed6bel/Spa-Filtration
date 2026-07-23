@@ -212,6 +212,14 @@ Toutes les modifications importantes de ce blueprint SPA sont documentées ici.
 
 ---
 
+## [3.0.0]
+### Corrections v3.0.0
+  - Refactoring complet : suppression code mort, formules unifiees,
+    dans_plage et pump_diff centralises, ordre changelog corrige,
+    connexion_retablie uses now() pour dans_plage, condition {{ true }}
+    supprimee du bloc power_on.
+
+
 ## [2.9.2]
 ### Corrections v2.9.2
   - CRITIQUE : debut_cycle bloque par spa_snapshot_fait=on (etat fantome).
