@@ -1,5 +1,5 @@
 blueprint:
-  name: "Gestion filtration SPA Bestway Lay-Z-SPA v2"
+  name: "Gestion filtration SPA Bestway Lay-Z-SPA v3"
   description: >-
     Gestion automatique de la filtration SPA Bestway Lay-Z-SPA.
     Duree adaptee a la temperature, bonus apres utilisation des bulles,
