@@ -1,23 +1,16 @@
 blueprint:
   name: "Gestion filtration SPA Bestway Lay-Z-SPA v2"
   description: >-
-    Gestion automatique filtration SPA Bestway Lay-Z-SPA.
-    Duree adaptee a la temperature, bonus bulles, cycles multiples,
-    plage nocturne, skip coupure si chauffage actif, watchdog securite.
-    Blueprint compagnon spa_bulles_auto_off.yaml requis pour coupure bulles auto.
+    Gestion automatique de la filtration SPA Bestway Lay-Z-SPA.
+    Duree adaptee a la temperature, bonus apres utilisation des bulles,
+    cycles multiples repartis sur une plage horaire, plage nocturne supportee,
+    bypass automatique si chauffage ou bulles en cours, watchdog de securite,
+    recovery apres reboot HA, statistiques quotidiennes.
 
-    Corrections v2.9.2
-    - CRITIQUE : debut_cycle bloque par spa_snapshot_fait=on (etat fantome).
-      Le demarrage planifie remettait maintenant spa_snapshot_fait a off avant
-      de demarrer, plus besoin de reset manuel entre deux jours.
-    - CRITIQUE : pompe non arretee apres reset. Le reset coupe maintenant
-      physiquement la pompe et le power (sauf si chauffage actif) avant de
-      remettre les etats a zero. Aussi remet spa_duree_objectif a 0.
-    - NOUVEAU : watchdog autonome toutes les heures (trigger time_pattern /1h).
-      Si la pompe tourne sans session active et depasse le seuil, elle est coupee
-      automatiquement meme si la boucle principale n a jamais demarre.
-    - debut_cycle : ajout condition recovery_running=off pour eviter conflit
-      avec un recovery en cours.
+    v3.0.0 - Refactoring complet : suppression code mort, formules unifiees,
+             dans_plage et pump_diff centralises, ordre changelog corrige,
+             connexion_retablie uses now() pour dans_plage, condition {{ true }}
+             supprimee du bloc power_on.
 
   domain: automation
   homeassistant:
@@ -30,7 +23,7 @@ blueprint:
       input:
         switch_power:
           name: "Interrupteur principal (power)"
-          description: "switch.layzspa_power_switch"
+          description: "Ex: switch.layzspa_power_switch"
           selector:
             entity:
               filter:
@@ -39,7 +32,7 @@ blueprint:
 
         switch_pompe:
           name: "Interrupteur pompe de filtration"
-          description: "switch.layzspa_pump"
+          description: "Ex: switch.layzspa_pump"
           selector:
             entity:
               filter:
@@ -48,7 +41,7 @@ blueprint:
 
         binary_chauffage_actif:
           name: "Capteur chauffage actif"
-          description: "binary_sensor.layzspa_heater"
+          description: "Ex: binary_sensor.layzspa_heater"
           selector:
             entity:
               filter:
@@ -57,7 +50,7 @@ blueprint:
 
         switch_bulles:
           name: "Interrupteur bulles"
-          description: "switch.layzspa_airbubbles"
+          description: "Ex: switch.layzspa_airbubbles"
           selector:
             entity:
               filter:
@@ -66,7 +59,7 @@ blueprint:
 
         sensor_temperature:
           name: "Capteur temperature eau (C)"
-          description: "sensor.layzspa_temp_c"
+          description: "Ex: sensor.layzspa_temp_c"
           selector:
             entity:
               filter:
@@ -76,7 +69,7 @@ blueprint:
 
         sensor_pump_time:
           name: "Capteur temps pompe cumulatif (heures)"
-          description: "sensor.layzspa_pump_time"
+          description: "Ex: sensor.layzspa_pump_time"
           selector:
             entity:
               filter:
@@ -85,7 +78,7 @@ blueprint:
 
         sensor_air_time:
           name: "Capteur temps bulles cumulatif (heures)"
-          description: "sensor.layzspa_air_time"
+          description: "Ex: sensor.layzspa_air_time"
           selector:
             entity:
               filter:
@@ -94,7 +87,7 @@ blueprint:
 
         binary_connexion:
           name: "Capteur connexion WiFi"
-          description: "binary_sensor.layzspa_connection"
+          description: "Ex: binary_sensor.layzspa_connection"
           selector:
             entity:
               filter:
@@ -114,7 +107,7 @@ blueprint:
 
         heure_fin:
           name: "Heure de fin"
-          description: "Si heure_fin < heure_debut la plage est nocturne (ex 22h a 8h)"
+          description: "Si heure_fin < heure_debut la plage est nocturne (ex: 22h a 08h)"
           default: "22:00:00"
           selector:
             time:
@@ -143,6 +136,7 @@ blueprint:
 
         autoriser_extinction:
           name: "Autoriser l extinction entre les cycles"
+          description: "Si desactive, la pompe reste ON pendant les pauses."
           default: true
           selector:
             boolean:
@@ -154,19 +148,19 @@ blueprint:
           selector:
             number:
               min: 5
-              max: 30
+              max: 60
               step: 5
               unit_of_measurement: min
               mode: slider
 
         pause_min_off:
           name: "Pause minimum OFF entre cycles (minutes)"
-          description: "Temps minimum d arret garanti entre deux cycles. Protege la pompe. Recommande 5 min."
+          description: "Temps minimum d arret garanti entre deux cycles."
           default: 5
           selector:
             number:
               min: 2
-              max: 15
+              max: 30
               step: 1
               unit_of_measurement: min
               mode: slider
@@ -183,11 +177,12 @@ blueprint:
               min: 10
               max: 30
               step: 1
-              unit_of_measurement: °C
+              unit_of_measurement: "°C"
               mode: slider
 
         duree_palier_bas:
-          name: "Duree palier bas (minutes)"
+          name: "Duree filtration palier bas (minutes)"
+          description: "Duree totale quand eau < seuil bas."
           default: 240
           selector:
             number:
@@ -205,11 +200,12 @@ blueprint:
               min: 25
               max: 40
               step: 1
-              unit_of_measurement: °C
+              unit_of_measurement: "°C"
               mode: slider
 
         duree_palier_moyen:
-          name: "Duree palier moyen (minutes)"
+          name: "Duree filtration palier moyen (minutes)"
+          description: "Duree totale quand seuil bas <= eau < seuil haut."
           default: 360
           selector:
             number:
@@ -220,7 +216,8 @@ blueprint:
               mode: slider
 
         duree_palier_haut:
-          name: "Duree palier haut (minutes)"
+          name: "Duree filtration palier haut (minutes)"
+          description: "Duree totale quand eau >= seuil haut."
           default: 480
           selector:
             number:
@@ -236,18 +233,19 @@ blueprint:
       input:
         seuil_bonus_court:
           name: "Seuil session courte (minutes)"
-          description: "En dessous aucun bonus (anti-accidentel). Recommande 10 min."
+          description: "En dessous : aucun bonus (anti-accidentel)."
           default: 10
           selector:
             number:
-              min: 5
+              min: 1
               max: 30
-              step: 5
+              step: 1
               unit_of_measurement: min
               mode: slider
 
         seuil_bonus_long:
           name: "Seuil session longue (minutes)"
+          description: "Au-dessus : bonus long applique."
           default: 30
           selector:
             number:
@@ -285,14 +283,14 @@ blueprint:
       input:
         watchdog_actif:
           name: "Activer le watchdog"
-          description: "Alerte et coupure si pompe ON anormalement longtemps. Recommande activer."
+          description: "Coupe la pompe si elle tourne trop longtemps sans session active."
           default: true
           selector:
             boolean:
 
         watchdog_marge:
           name: "Marge watchdog (minutes)"
-          description: "Alerte si pompe ON > duree plage + cette marge."
+          description: "Seuil = duree plage + cette marge. Augmenter si chauffage long."
           default: 60
           selector:
             number:
@@ -305,48 +303,37 @@ blueprint:
         notify_service:
           name: "Service de notification"
           description: >-
-            Service utilise pour toutes les notifications du blueprint.
-            Exemples : notify.persistent_notification (defaut HA),
-            notify.mobile_app_mon_telephone, notify.pushover, notify.telegram_bot.
-            Laisser vide pour utiliser notify.persistent_notification par defaut.
+            Service utilise pour toutes les notifications.
+            Ex : notify.persistent_notification, notify.mobile_app_montel,
+            notify.pushover, notify.telegram_bot.
           default: "notify.persistent_notification"
           selector:
             text:
               multiline: false
 
         notifications_debug:
-          name: "Activer les notifications de cycle (mode debug)"
-          description: >-
-            Envoie une notification au debut de chaque cycle avec duree, objectif,
-            temperature et bonus. Utile pour valider le blueprint.
-            Desactivez en usage quotidien.
+          name: "Notifications de cycle (debug)"
+          description: "Envoie une notification au debut de chaque cycle. Desactiver en usage quotidien."
           default: true
           selector:
             boolean:
 
         notifications_stats:
-          name: "Activer les notifications de statistiques quotidiennes"
-          description: >-
-            Envoie une notification de bilan quotidien a l heure configuree
-            (voir heure_stats). Inclut : filtration totale, temps chauffage,
-            temps bulles, plage de temperature.
+          name: "Bilan quotidien"
+          description: "Envoie un bilan de filtration a l heure configuree."
           default: true
           selector:
             boolean:
 
         heure_stats:
           name: "Heure du bilan quotidien"
-          description: "Heure a laquelle la notification de statistiques est envoyee."
           default: "23:00:00"
           selector:
             time:
 
         bonus_hors_plage_actif:
-          name: "Activer le cycle bonus bulles hors plage horaire"
-          description: >-
-            Si les bulles sont utilisees EN DEHORS de la plage de filtration,
-            lancer un cycle de filtration bonus independant apres leur arret.
-            Duree = bonus_long ou bonus_court selon la duree de la session.
+          name: "Cycle bonus bulles hors plage"
+          description: "Lance un cycle de filtration apres une session bulles hors plage horaire."
           default: true
           selector:
             boolean:
@@ -356,6 +343,7 @@ max: 2
 max_exceeded: silent
 
 variables:
+  # ── Entites ──────────────────────────────────────────────────────────────────
   v_power:         !input switch_power
   v_pompe:         !input switch_pompe
   v_chauffage_bin: !input binary_chauffage_actif
@@ -364,6 +352,8 @@ variables:
   v_pump_time:     !input sensor_pump_time
   v_air_time:      !input sensor_air_time
   v_connexion:     !input binary_connexion
+
+  # ── Parametres filtration ────────────────────────────────────────────────────
   v_nb_cycles:     !input nb_cycles
   v_mode:          !input mode_filtration
   v_autoriser_ext: !input autoriser_extinction
@@ -371,32 +361,42 @@ variables:
   v_heure_fin:     !input heure_fin
   v_duree_min:     !input duree_min_cycle
   v_pause_min_off: !input pause_min_off
-  v_seuil_bas:     !input seuil_temp_bas
-  v_duree_bas:     !input duree_palier_bas
-  v_seuil_haut:    !input seuil_temp_haut
-  v_duree_moyen:   !input duree_palier_moyen
-  v_duree_haut:    !input duree_palier_haut
-  v_seuil_bonus_court:   !input seuil_bonus_court
-  v_seuil_bonus:         !input seuil_bonus_long
-  v_bonus_court:         !input bonus_court
-  v_bonus_long:          !input bonus_long
-  v_watchdog_actif:      !input watchdog_actif
-  v_watchdog_marge:      !input watchdog_marge
-  v_notifications_debug: !input notifications_debug
+
+  # ── Paliers temperature ──────────────────────────────────────────────────────
+  v_seuil_bas:   !input seuil_temp_bas
+  v_duree_bas:   !input duree_palier_bas
+  v_seuil_haut:  !input seuil_temp_haut
+  v_duree_moyen: !input duree_palier_moyen
+  v_duree_haut:  !input duree_palier_haut
+
+  # ── Bonus bulles ─────────────────────────────────────────────────────────────
+  v_seuil_bonus_court: !input seuil_bonus_court
+  v_seuil_bonus:       !input seuil_bonus_long
+  v_bonus_court:       !input bonus_court
+  v_bonus_long:        !input bonus_long
+
+  # ── Options avancees ─────────────────────────────────────────────────────────
+  v_watchdog_actif:         !input watchdog_actif
+  v_watchdog_marge:         !input watchdog_marge
+  v_notifications_debug:    !input notifications_debug
   v_notifications_stats:    !input notifications_stats
   v_bonus_hors_plage_actif: !input bonus_hors_plage_actif
-  v_notify_service_input:   !input notify_service
-  # Si l input notify_service est vide, fallback sur persistent_notification
+
+  # Fallback : si le champ notify_service est laisse vide → persistent_notification
+  v_notify_service_input: !input notify_service
   v_notify_service: >-
     {%- set s = v_notify_service_input | default('') | string | trim -%}
     {{ s if s != '' else 'notify.persistent_notification' }}
 
+  # ── Entites internes (helpers) ───────────────────────────────────────────────
   v_snapshot_pump: "input_number.spa_snapshot_pump_time"
   v_snapshot_air:  "input_number.spa_snapshot_air_time"
   v_objectif:      "input_number.spa_duree_objectif"
   v_bonus_min:     "input_number.spa_bonus_minutes"
   v_cycle_num:     "input_number.spa_cycle_en_cours"
 
+  # ── Calculs horaires (calcules une fois au declenchement) ────────────────────
+  # Note : pour les verifications en milieu de boucle, now() est recalcule inline.
   v_heure_debut_min: >-
     {% set h = v_heure_debut.split(':') %}
     {{ h[0] | int * 60 + h[1] | int }}
@@ -406,11 +406,8 @@ variables:
   v_plage_minutes: >-
     {% set d = v_heure_debut_min | int %}
     {% set f = v_heure_fin_min | int %}
-    {{ (f - d) if f > d else (1440 - d) + f }}
-  v_now_min: >-
-    {{ now().hour * 60 + now().minute }}
-
-  # Vrai si l heure courante est dans la plage de filtration
+    {{ (f - d) if f > d else (1440 - d + f) }}
+  # v_dans_plage : utile pour les triggers instantanes (bulles_off, ha_start...)
   v_dans_plage: >-
     {% set n = now().hour * 60 + now().minute %}
     {% set d = v_heure_debut_min | int %}
@@ -471,9 +468,10 @@ actions:
 
   - choose:
 
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
       # STOP D'URGENCE
-      # ══════════════════════════════════════════
+      # Coupe la pompe immediatement. Le power reste si chauffage actif.
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: stop_urgence
@@ -513,28 +511,30 @@ actions:
                   title: "SPA — Filtration arretee (chauffage actif)"
                   message: "Filtration arretee. Chauffage actif, le power reste allume."
 
-      # ══════════════════════════════════════════
-      # BULLES OFF — cycle bonus si hors plage
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
+      # BULLES OFF — cycle bonus si hors plage horaire
+      # Dans la plage, la boucle principale gere le bonus via air_time_minutes.
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: bulles_off
           - condition: template
-            value_template: "{{ v_bonus_hors_plage_actif and v_mode in ['Automatique', 'Eco'] }}"
+            value_template: >-
+              {{ v_bonus_hors_plage_actif
+                 and v_mode in ['Automatique', 'Eco']
+                 and not v_dans_plage }}
           - condition: state
             entity_id: input_boolean.spa_stoppe
             state: "off"
           - condition: state
             entity_id: input_boolean.spa_recovery_running
             state: "off"
-          # Uniquement si on est HORS plage (dans la plage, la boucle principale gere le bonus)
-          - condition: template
-            value_template: "{{ not v_dans_plage }}"
         sequence:
           - variables:
+              # Minutes de bulles depuis le snapshot de session
               air_time_bonus: >-
-                {% set diff = (states(v_air_time) | float(0) - states('input_number.spa_snapshot_air_time') | float(0)) * 60 %}
-                {{ 0 if diff < 0 or diff > 1440 else diff | round(0) | int }}
+                {% set diff = (states(v_air_time) | float(0) - states(v_snapshot_air) | float(0)) * 60 %}
+                {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
               duree_bonus_hors_plage: >-
                 {% if air_time_bonus | int >= v_seuil_bonus %}
                   {{ v_bonus_long | int }}
@@ -553,8 +553,8 @@ actions:
                     data:
                       title: "SPA — Cycle bonus hors plage"
                       message: >-
-                        Bulles utilisees {{ air_time_bonus }} min hors plage horaire.
-                        Cycle de filtration bonus : {{ duree_bonus_hors_plage }} min.
+                        Bulles utilisees {{ air_time_bonus }} min hors plage.
+                        Cycle bonus : {{ duree_bonus_hors_plage }} min.
                   - choose:
                       - conditions:
                           - condition: state
@@ -581,13 +581,14 @@ actions:
                       entity_id: input_select.spa_state
                     data:
                       option: "idle"
-                  - variables:
-                      skip_coupure_bonus: >-
-                        {{ states(v_chauffage_bin) == 'on' or states(v_bulles) == 'on' }}
+                  # Coupure conditionnelle : respecter chauffage/bulles
                   - choose:
                       - conditions:
                           - condition: template
-                            value_template: "{{ not skip_coupure_bonus and v_autoriser_ext }}"
+                            value_template: >-
+                              {{ states(v_chauffage_bin) != 'on'
+                                 and states(v_bulles) != 'on'
+                                 and v_autoriser_ext }}
                         sequence:
                           - action: homeassistant.turn_off
                             target:
@@ -599,14 +600,14 @@ actions:
                               entity_id: !input switch_power
                   - action: "{{ v_notify_service }}"
                     data:
-                      title: "SPA — Cycle bonus hors plage termine"
-                      message: "Filtration bonus de {{ duree_bonus_hors_plage }} min terminee."
+                      title: "SPA — Bonus hors plage termine"
+                      message: "Cycle bonus de {{ duree_bonus_hors_plage }} min termine."
 
-      # ══════════════════════════════════════════
-      # POWER ON — snapshot de secours UNIQUEMENT
-      # Ne s execute PAS si HA vient de redemarrer
-      # (ha_reboot_pending protege le snapshot existant)
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
+      # POWER ON — snapshot de secours
+      # Prend un snapshot si aucune session n est active et si le recovery
+      # n est pas en cours (verrou pose par ha_start avant son delai de 30s).
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: power_on
@@ -616,13 +617,6 @@ actions:
           - condition: state
             entity_id: input_boolean.spa_recovery_running
             state: "off"
-          # Bloquer si HA vient juste de redémarrer (fenêtre de 120 secondes)
-          # Bloquer si HA vient de redemarrer : spa_recovery_running est deja ON
-          # (pose immediatement par ha_start avant son delai de 30s)
-          # La condition as_timestamp sur homeassistant.start_time est supprimee
-          # car elle causait ValueError sur certaines versions de HA (start_time=None).
-          - condition: template
-            value_template: "{{ true }}" 
         sequence:
           - action: input_number.set_value
             target:
@@ -638,28 +632,25 @@ actions:
             target:
               entity_id: input_boolean.spa_snapshot_fait
 
-      # ══════════════════════════════════════════
-      # REPRISE APRES REBOOT HA (v2.8.0)
-      # Recalcul des cycles restants + repartition
-      # sur la plage horaire restante.
-      # Le verrou spa_recovery_running est pose
-      # AVANT le delai de 30s pour bloquer power_on.
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
+      # REPRISE APRES REBOOT HA
+      # Le verrou recovery_running est pose AVANT le delai de 30s pour bloquer
+      # le trigger power_on concurrent qui ecraserait le snapshot.
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: ha_start
         sequence:
-          # Poser le verrou IMMEDIATEMENT (avant tout délai)
-          # pour bloquer le trigger power_on qui arrive en même temps
+          # Verrou immediatement — bloque power_on concurrent
           - action: input_boolean.turn_on
             target:
               entity_id: input_boolean.spa_recovery_running
 
-          # Attendre que tous les capteurs soient charges
+          # Attente : capteurs pas encore charges au boot
           - delay:
               seconds: 30
 
-          # Couper la pompe dans tous les cas au demarrage
+          # Coupure systematique de la pompe au redemarrage
           - action: homeassistant.turn_off
             target:
               entity_id: !input switch_pompe
@@ -674,9 +665,8 @@ actions:
                     target:
                       entity_id: !input switch_power
 
+          # Session active avant le reboot ?
           - choose:
-              # Une session etait active ET on est encore dans la plage horaire
-              # ET le mode le permet ET le SPA n est pas en arret d urgence
               - conditions:
                   - condition: state
                     entity_id: input_boolean.spa_snapshot_fait
@@ -688,23 +678,18 @@ actions:
                     value_template: "{{ v_dans_plage and v_mode in ['Automatique', 'Eco'] }}"
                 sequence:
                   - variables:
-                      # Minutes reellement filtrees depuis le debut de la session
+                      # Calcul de ce qui reste a filtrer
                       minutes_filtrees_reboot: >-
-                        {% set diff = (states(v_pump_time) | float(0) - states('input_number.spa_snapshot_pump_time') | float(0)) * 60 %}
-                        {{ 0 if diff < 0 or diff > 1440 else diff | round(0) | int }}
-                      # Objectif de la session en cours
+                        {% set diff = (states(v_pump_time) | float(0) - states(v_snapshot_pump) | float(0)) * 60 %}
+                        {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
                       objectif_reboot: >-
-                        {{ states('input_number.spa_duree_objectif') | int(0) }}
-                      # Minutes restantes a filtrer
+                        {{ states(v_objectif) | int(0) }}
                       restant_reboot: >-
                         {{ [objectif_reboot | int - minutes_filtrees_reboot | int, 0] | max }}
-                      # Cycles deja effectues (spa_cycle_en_cours vaut 1 apres le 1er cycle, etc.)
                       cycles_deja_faits_reboot: >-
-                        {{ [states('input_number.spa_cycle_en_cours') | int(0), 0] | max }}
-                      # Cycles restants a executer (minimum 1)
+                        {{ [states(v_cycle_num) | int(0), 0] | max }}
                       cycles_restants_reboot: >-
                         {{ [v_nb_cycles | int - cycles_deja_faits_reboot | int, 1] | max }}
-                      # Temps restant dans la plage horaire (en minutes)
                       plage_restante_reboot: >-
                         {% set n = now().hour * 60 + now().minute %}
                         {% set d = v_heure_debut_min | int %}
@@ -712,22 +697,16 @@ actions:
                         {% if f > d %}
                           {{ [f - n, 0] | max }}
                         {% else %}
-                          {% if n >= d %}
-                            {{ [1440 - n + f, 0] | max }}
-                          {% else %}
-                            {{ [f - n, 0] | max }}
-                          {% endif %}
+                          {{ [1440 - n + f, 0] | max if n >= d else [f - n, 0] | max }}
                         {% endif %}
-                      # Duree de base par cycle de rattrapage
                       duree_par_cycle_reboot: >-
                         {{ [restant_reboot | int // cycles_restants_reboot | int, v_duree_min | int] | max }}
-                      # Intervalle entre les cycles de rattrapage (proportionnel a la plage restante)
                       intervalle_reboot: >-
-                        {% set pause = ((plage_restante_reboot | int - restant_reboot | int) / (cycles_restants_reboot | int)) | round(0) | int %}
+                        {% set pause = ((plage_restante_reboot | int - restant_reboot | int) / cycles_restants_reboot | int) | round(0) | int %}
                         {{ [pause, v_pause_min_off | int] | max }}
 
                   - choose:
-                      # Il reste des minutes significatives a filtrer → cycles de rattrapage
+                      # Il reste des minutes → lancer le rattrapage
                       - conditions:
                           - condition: template
                             value_template: "{{ restant_reboot | int > 0 }}"
@@ -736,83 +715,77 @@ actions:
                             data:
                               title: "SPA — Reprise apres reboot"
                               message: >-
-                                HA a redémarre pendant une session de filtration.
+                                Reboot detecte pendant une session.
                                 {{ minutes_filtrees_reboot }} min filtrees sur {{ objectif_reboot }} min.
                                 Rattrapage : {{ restant_reboot }} min en {{ cycles_restants_reboot }} cycle(s).
-                                Duree par cycle : {{ duree_par_cycle_reboot }} min.
-                                Intervalle entre cycles : {{ intervalle_reboot }} min.
-                                Demarrage dans {{ v_pause_min_off }} min (pause securite).
+                                Duree/cycle : {{ duree_par_cycle_reboot }} min.
+                                Intervalle : {{ intervalle_reboot }} min.
+                                Demarrage dans {{ v_pause_min_off }} min.
 
-                          # Pause de securite avant de relancer la pompe
                           - delay:
                               minutes: "{{ v_pause_min_off | int }}"
 
-                          # ── BOUCLE DE RATTRAPAGE ──
                           - repeat:
                               count: "{{ cycles_restants_reboot | int }}"
                               sequence:
-
-                                # Stop urgence ?
+                                # Securites
                                 - choose:
                                     - conditions:
                                         - condition: state
                                           entity_id: input_boolean.spa_stoppe
                                           state: "on"
                                       sequence:
-                                        - stop: "STOP urgence actif pendant recovery"
+                                        - stop: "STOP urgence pendant recovery"
 
-                                # Recalcul en temps reel au debut de chaque cycle
+                                # Recalcul temps reel a chaque cycle
                                 - variables:
-                                    minutes_filtrees_now_reboot: >-
-                                      {% set diff = (states(v_pump_time) | float(0) - states('input_number.spa_snapshot_pump_time') | float(0)) * 60 %}
-                                      {{ 0 if diff < 0 or diff > 1440 else diff | round(0) | int }}
-                                    restant_now_reboot: >-
-                                      {{ [objectif_reboot | int - minutes_filtrees_now_reboot | int, 0] | max }}
-                                    cycles_restants_now_reboot: >-
+                                    min_filtrees_now: >-
+                                      {% set diff = (states(v_pump_time) | float(0) - states(v_snapshot_pump) | float(0)) * 60 %}
+                                      {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
+                                    restant_now: >-
+                                      {{ [objectif_reboot | int - min_filtrees_now | int, 0] | max }}
+                                    cycles_restants_now: >-
                                       {{ cycles_restants_reboot | int - repeat.index | int + 1 }}
-                                    duree_ce_cycle_reboot: >-
-                                      {% set nb = cycles_restants_now_reboot | int %}
-                                      {% set brut = (restant_now_reboot | int // nb) if nb > 0 else restant_now_reboot | int %}
-                                      {{ [brut, v_duree_min | int] | max if restant_now_reboot | int > 0 else 0 }}
-                                    dans_plage_now_reboot: >-
+                                    duree_cycle_now: >-
+                                      {% set nb = cycles_restants_now | int %}
+                                      {% set brut = (restant_now | int // nb) if nb > 0 else restant_now | int %}
+                                      {{ [brut, v_duree_min | int] | max if restant_now | int > 0 else 0 }}
+                                    dans_plage_now: >-
                                       {% set n = now().hour * 60 + now().minute %}
                                       {% set d = v_heure_debut_min | int %}
                                       {% set f = v_heure_fin_min | int %}
                                       {{ (n >= d and n < f) if f > d else (n >= d or n < f) }}
 
-                                # Verifications avant de demarrer le cycle
                                 - choose:
                                     - conditions:
                                         - condition: template
-                                          value_template: "{{ not dans_plage_now_reboot }}"
+                                          value_template: "{{ not dans_plage_now }}"
                                       sequence:
                                         - action: "{{ v_notify_service }}"
                                           data:
                                             title: "SPA — Recovery : hors plage"
-                                            message: "Hors plage horaire pendant le rattrapage. Arret."
+                                            message: "Hors plage horaire. Arret du rattrapage."
                                         - stop: "Hors plage pendant recovery"
 
                                 - choose:
                                     - conditions:
                                         - condition: template
-                                          value_template: "{{ duree_ce_cycle_reboot | int <= 0 }}"
+                                          value_template: "{{ duree_cycle_now | int <= 0 }}"
                                       sequence:
                                         - action: "{{ v_notify_service }}"
                                           data:
                                             title: "SPA — Recovery : objectif atteint"
-                                            message: "Objectif de filtration atteint pendant le rattrapage."
+                                            message: "Objectif atteint pendant le rattrapage."
                                         - stop: "Objectif atteint pendant recovery"
 
                                 - action: "{{ v_notify_service }}"
                                   data:
                                     title: "SPA — Recovery cycle {{ repeat.index }}/{{ cycles_restants_reboot }}"
                                     message: >-
-                                      Cycle de rattrapage {{ repeat.index }}/{{ cycles_restants_reboot }}.
-                                      Duree : {{ duree_ce_cycle_reboot }} min.
-                                      Objectif : {{ objectif_reboot }} min
-                                      ({{ minutes_filtrees_now_reboot }} min deja filtrees).
+                                      Cycle {{ repeat.index }}/{{ cycles_restants_reboot }}.
+                                      Duree : {{ duree_cycle_now }} min.
+                                      ({{ min_filtrees_now }}/{{ objectif_reboot }} min filtrees)
 
-                                # Demarrage physique
                                 - choose:
                                     - conditions:
                                         - condition: state
@@ -824,11 +797,9 @@ actions:
                                             entity_id: !input switch_power
                                         - delay:
                                             seconds: 3
-
                                 - action: homeassistant.turn_on
                                   target:
                                     entity_id: !input switch_pompe
-
                                 - action: input_select.select_option
                                   target:
                                     entity_id: input_select.spa_state
@@ -836,7 +807,7 @@ actions:
                                     option: "filtering"
 
                                 - delay:
-                                    minutes: "{{ duree_ce_cycle_reboot | int }}"
+                                    minutes: "{{ duree_cycle_now | int }}"
 
                                 - action: input_select.select_option
                                   target:
@@ -844,7 +815,7 @@ actions:
                                   data:
                                     option: "idle"
 
-                                # Entre les cycles : coupure + pause (sauf apres le dernier)
+                                # Pause entre cycles (sauf apres le dernier)
                                 - choose:
                                     - conditions:
                                         - condition: template
@@ -871,24 +842,19 @@ actions:
                                         - delay:
                                             minutes: "{{ intervalle_reboot | int }}"
 
-                          # Fin de tous les cycles de rattrapage
-                          # Verifier chauffage/bulles avant coupure (comme boucle principale)
+                          # Fin du rattrapage — coupure conditionnelle
                           - variables:
-                              skip_coupure_reboot: >-
+                              skip_fin_reboot: >-
                                 {{ states(v_chauffage_bin) == 'on' or states(v_bulles) == 'on' }}
-
                           - choose:
                               - conditions:
                                   - condition: template
-                                    value_template: "{{ skip_coupure_reboot }}"
+                                    value_template: "{{ skip_fin_reboot }}"
                                 sequence:
                                   - action: "{{ v_notify_service }}"
                                     data:
-                                      title: "SPA — Rattrapage reboot termine (SPA maintenu)"
-                                      message: >-
-                                        Cycles de rattrapage termines.
-                                        Chauffage ou bulles actifs : pompe et SPA maintenus allumes.
-                                        Eteignez manuellement pour couper.
+                                      title: "SPA — Rattrapage termine (SPA maintenu)"
+                                      message: "Rattrapage termine. Chauffage ou bulles actifs : SPA reste allume."
                               - conditions:
                                   - condition: template
                                     value_template: "{{ v_autoriser_ext }}"
@@ -903,14 +869,13 @@ actions:
                                       entity_id: !input switch_power
                                   - action: "{{ v_notify_service }}"
                                     data:
-                                      title: "SPA — Rattrapage reboot termine"
-                                      message: "Tous les cycles de rattrapage sont termines. SPA coupe proprement."
+                                      title: "SPA — Rattrapage termine"
+                                      message: "Rattrapage termine. SPA coupe proprement."
                             default:
                               - action: "{{ v_notify_service }}"
                                 data:
-                                  title: "SPA — Rattrapage reboot termine (SPA maintenu)"
-                                  message: "Cycles termines. Extinction non autorisee : SPA reste allume."
-
+                                  title: "SPA — Rattrapage termine (SPA maintenu)"
+                                  message: "Rattrapage termine. Extinction non autorisee."
                           - action: input_select.select_option
                             target:
                               entity_id: input_select.spa_state
@@ -921,12 +886,12 @@ actions:
                               entity_id: input_boolean.spa_snapshot_fait
 
                     default:
-                      # Objectif deja atteint ou presque → on ne relance pas
+                      # Objectif deja atteint avant le reboot
                       - action: "{{ v_notify_service }}"
                         data:
                           title: "SPA — Reboot : objectif deja atteint"
                           message: >-
-                            HA a redémarre. Objectif de filtration deja atteint
+                            Objectif deja atteint
                             ({{ minutes_filtrees_reboot }}/{{ objectif_reboot }} min).
                             Aucun rattrapage necessaire.
                       - action: input_select.select_option
@@ -939,7 +904,7 @@ actions:
                           entity_id: input_boolean.spa_snapshot_fait
 
             default:
-              # Hors plage ou pas de session active → rien a faire
+              # Hors plage ou pas de session active au reboot
               - action: input_select.select_option
                 target:
                   entity_id: input_select.spa_state
@@ -951,29 +916,32 @@ actions:
             target:
               entity_id: input_boolean.spa_recovery_running
 
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
       # CONNEXION PERDUE
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: connexion_perdue
+          - condition: state
+            entity_id: input_boolean.spa_snapshot_fait
+            state: "on"
         sequence:
           - action: "{{ v_notify_service }}"
             data:
               title: "SPA — Connexion WiFi perdue"
               message: >-
-                Connexion perdue en cours de cycle
-                ({{ states(v_cycle_num) | int }} / {{ v_nb_cycles }}).
+                Connexion perdue au cycle {{ states(v_cycle_num) | int }}/{{ v_nb_cycles }}.
                 Verifiez l'ESP8266.
+          # Marquer tous les cycles comme faits pour eviter un recalcul errone
           - action: input_number.set_value
             target:
               entity_id: input_number.spa_cycle_en_cours
             data:
               value: "{{ v_nb_cycles }}"
 
-      # ══════════════════════════════════════════
-      # RETOUR DE CONNEXION — cycle de rattrapage
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
+      # RETOUR DE CONNEXION — cycle de rattrapage simple
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: connexion_retablie
@@ -985,68 +953,71 @@ actions:
           - condition: state
             entity_id: input_boolean.spa_recovery_running
             state: "off"
+          - condition: state
+            entity_id: input_boolean.spa_snapshot_fait
+            state: "on"
         sequence:
           - variables:
-              temp_retour: >-
+              temp_ret: >-
                 {% set t = states(v_temp) %}
-                {% if t in ['unknown', 'unavailable'] %}
-                  {{ v_seuil_haut | int }}
-                {% else %}
-                  {{ t | float(v_seuil_haut) }}
-                {% endif %}
-              duree_base_retour: >-
-                {% if temp_retour | float < v_seuil_bas %}
+                {{ v_seuil_haut | int if t in ['unknown', 'unavailable'] else t | float(v_seuil_haut) }}
+              duree_base_ret: >-
+                {% if temp_ret | float < v_seuil_bas %}
                   {{ v_duree_bas | int }}
-                {% elif temp_retour | float < v_seuil_haut %}
+                {% elif temp_ret | float < v_seuil_haut %}
                   {{ v_duree_moyen | int }}
                 {% else %}
                   {{ v_duree_haut | int }}
                 {% endif %}
-              duree_totale_retour: >-
-                {% set base = (duree_base_retour | int / 2) | round(0) | int if v_mode == 'Eco' else duree_base_retour | int %}
+              duree_tot_ret: >-
+                {% set base = (duree_base_ret | int / 2) | round(0) | int if v_mode == 'Eco' else duree_base_ret | int %}
                 {{ base + (states(v_bonus_min) | float(0) | round(0) | int) }}
-              minutes_filtrees_retour: >-
+              min_filtrees_ret: >-
                 {% set diff = (states(v_pump_time) | float(0) - states(v_snapshot_pump) | float(0)) * 60 %}
-                {{ 0 if diff < 0 or diff > 1440 else diff | round(0) | int }}
-              minutes_restantes_retour: >-
-                {{ [duree_totale_retour | int - minutes_filtrees_retour | int, 0] | max }}
-              dans_plage_retour: >-
-                {% set n = v_now_min | int %}
+                {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
+              min_restantes_ret: >-
+                {{ [duree_tot_ret | int - min_filtrees_ret | int, 0] | max }}
+              # dans_plage recalcule en temps reel (pas v_dans_plage fige)
+              dans_plage_ret: >-
+                {% set n = now().hour * 60 + now().minute %}
                 {% set d = v_heure_debut_min | int %}
                 {% set f = v_heure_fin_min | int %}
                 {{ (n >= d and n < f) if f > d else (n >= d or n < f) }}
           - choose:
               - conditions:
                   - condition: template
-                    value_template: "{{ minutes_restantes_retour | int > 0 and dans_plage_retour }}"
+                    value_template: "{{ min_restantes_ret | int > 0 and dans_plage_ret }}"
                 sequence:
                   - action: "{{ v_notify_service }}"
                     data:
                       title: "SPA — Connexion retablie"
-                      message: "Il reste {{ minutes_restantes_retour }} min a filtrer. Cycle de rattrapage en cours."
-                  - action: homeassistant.turn_on
-                    target:
-                      entity_id: !input switch_power
-                  - delay:
-                      seconds: 3
+                      message: "Il reste {{ min_restantes_ret }} min a filtrer. Rattrapage en cours."
+                  - choose:
+                      - conditions:
+                          - condition: state
+                            entity_id: !input switch_power
+                            state: "off"
+                        sequence:
+                          - action: homeassistant.turn_on
+                            target:
+                              entity_id: !input switch_power
+                          - delay:
+                              seconds: 3
                   - action: homeassistant.turn_on
                     target:
                       entity_id: !input switch_pompe
                   - delay:
-                      minutes: "{{ minutes_restantes_retour | int }}"
+                      minutes: "{{ min_restantes_ret | int }}"
                   - action: homeassistant.turn_off
                     target:
                       entity_id: !input switch_pompe
                   - choose:
                       - conditions:
-                          - condition: state
-                            entity_id: !input binary_chauffage_actif
-                            state: "off"
-                          - condition: state
-                            entity_id: !input switch_bulles
-                            state: "off"
                           - condition: template
-                            value_template: "{{ v_autoriser_ext }}"
+                            value_template: >-
+                              {{ states(v_chauffage_bin) != 'on'
+                                 and states(v_bulles) != 'on'
+                                 and v_autoriser_ext }}
                         sequence:
                           - delay:
                               seconds: 5
@@ -1057,11 +1028,11 @@ actions:
               - action: "{{ v_notify_service }}"
                 data:
                   title: "SPA — Connexion retablie"
-                  message: "Objectif atteint ou hors plage horaire. Aucun rattrapage necessaire."
+                  message: "Objectif atteint ou hors plage. Aucun rattrapage."
 
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
       # STATISTIQUES QUOTIDIENNES
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: stats_quotidiennes
@@ -1069,63 +1040,38 @@ actions:
             value_template: "{{ v_notifications_stats }}"
         sequence:
           - variables:
-              # Minutes pompees aujourd hui (depuis snapshot ou depuis 0h)
-              stats_pump_minutes: >-
-                {% set snap = states('input_number.spa_snapshot_pump_time') | float(0) %}
-                {% set cur = states(v_pump_time) | float(0) %}
-                {% set diff = (cur - snap) * 60 %}
-                {{ [diff | round(0) | int, 0] | max }}
-              stats_pump_h: "{{ (stats_pump_minutes | int // 60) }}"
-              stats_pump_m: "{{ (stats_pump_minutes | int % 60) }}"
-              # Minutes bulles aujourd hui
-              stats_air_minutes: >-
-                {% set snap = states('input_number.spa_snapshot_air_time') | float(0) %}
-                {% set cur = states(v_air_time) | float(0) %}
-                {% set diff = (cur - snap) * 60 %}
-                {{ [diff | round(0) | int, 0] | max }}
-              stats_air_h: "{{ (stats_air_minutes | int // 60) }}"
-              stats_air_m: "{{ (stats_air_minutes | int % 60) }}"
-              # Temperature actuelle
-              stats_temp: >-
+              st_pump_min: >-
+                {% set diff = (states(v_pump_time) | float(0) - states(v_snapshot_pump) | float(0)) * 60 %}
+                {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
+              st_air_min: >-
+                {% set diff = (states(v_air_time) | float(0) - states(v_snapshot_air) | float(0)) * 60 %}
+                {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
+              st_temp: >-
                 {% set t = states(v_temp) %}
                 {{ 'N/A' if t in ['unknown', 'unavailable'] else t ~ '°C' }}
-              # Objectif de la session
-              stats_objectif: "{{ states('input_number.spa_duree_objectif') | int(0) }}"
-              stats_objectif_h: "{{ stats_objectif | int // 60 }}"
-              stats_objectif_m: "{{ stats_objectif | int % 60 }}"
-              # Cycle en cours
-              stats_cycle: "{{ states('input_number.spa_cycle_en_cours') | int(0) }}"
-              # Connexion
-              stats_connexion: >-
-                {{ 'Connecte' if states(v_connexion) == 'on' else 'Hors ligne' }}
-              # Chauffage actif en ce moment
-              stats_chauffage: >-
-                {{ 'Actif' if states(v_chauffage_bin) == 'on' else 'Inactif' }}
-              # Mode
-              stats_mode: "{{ v_mode }}"
-
+              st_obj: "{{ states(v_objectif) | int(0) }}"
+              st_cycle: "{{ states(v_cycle_num) | int(0) }}"
           - action: "{{ v_notify_service }}"
             data:
-              title: "SPA — Bilan du jour"
+              title: "SPA — Bilan du {{ now().strftime('%d/%m/%Y') }}"
               message: >-
-                Bilan de filtration du {{ now().strftime('%d/%m/%Y') }}
+                Filtration : {{ st_pump_min | int // 60 }}h{{ '%02d' | format(st_pump_min | int % 60) }}
+                (objectif {{ st_obj | int // 60 }}h{{ '%02d' | format(st_obj | int % 60) }})
+                Bulles : {{ st_air_min | int // 60 }}h{{ '%02d' | format(st_air_min | int % 60) }}
+                Temperature : {{ st_temp }}
+                Mode : {{ v_mode }}
+                Cycles : {{ st_cycle }}/{{ v_nb_cycles }}
+                Chauffage : {{ 'Actif' if states(v_chauffage_bin) == 'on' else 'Inactif' }}
+                Connexion : {{ 'OK' if states(v_connexion) == 'on' else 'Hors ligne' }}
 
-                Filtration : {{ stats_pump_h }}h{{ '%02d' | format(stats_pump_m | int) }} (objectif {{ stats_objectif_h }}h{{ '%02d' | format(stats_objectif_m | int) }})
-                Bulles : {{ stats_air_h }}h{{ '%02d' | format(stats_air_m | int) }}
-                Temperature eau : {{ stats_temp }}
-                Mode : {{ stats_mode }}
-                Chauffage : {{ stats_chauffage }}
-                Connexion : {{ stats_connexion }}
-                Cycles effectues : {{ stats_cycle }} / {{ v_nb_cycles }}
-
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
       # RESET MANUEL
-      # ══════════════════════════════════════════
+      # Coupe pompe + power, remet tous les etats a zero.
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: reset_manuel
         sequence:
-          # Couper la pompe et le power si allumes
           - choose:
               - conditions:
                   - condition: state
@@ -1149,7 +1095,6 @@ actions:
                   - action: homeassistant.turn_off
                     target:
                       entity_id: !input switch_power
-          # Remise a zero de tous les etats internes
           - action: input_number.set_value
             target:
               entity_id: input_number.spa_bonus_minutes
@@ -1182,13 +1127,12 @@ actions:
           - action: "{{ v_notify_service }}"
             data:
               title: "SPA — Reset effectue"
-              message: "Remise a zero complete. Pompe coupee. Prochain cycle au demarrage planifie."
+              message: "Remise a zero complete. Prochain cycle a {{ v_heure_debut }}."
 
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
       # WATCHDOG AUTONOME — toutes les heures
-      # Coupe la pompe si elle tourne depuis trop longtemps
-      # sans qu une session soit active (etat fantome)
-      # ══════════════════════════════════════════
+      # Securite independante de la boucle principale.
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: watchdog_horaire
@@ -1199,33 +1143,27 @@ actions:
             state: "on"
         sequence:
           - variables:
-              wd_minutes_pompe: >-
-                {% set snap = states('input_number.spa_snapshot_pump_time') | float(0) %}
-                {% set cur = states(v_pump_time) | float(0) %}
-                {% set diff = (cur - snap) * 60 %}
-                {{ [diff | round(0) | int, 0] | max }}
-              wd_seuil: >-
-                {{ v_plage_minutes | int + v_watchdog_marge | int }}
-              wd_chauffage: >-
-                {{ states(v_chauffage_bin) == 'on' }}
-              wd_session_active: >-
-                {{ states('input_boolean.spa_snapshot_fait') == 'on' }}
-
+              wd_minutes: >-
+                {% set diff = (states(v_pump_time) | float(0) - states(v_snapshot_pump) | float(0)) * 60 %}
+                {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
+              wd_seuil: "{{ v_plage_minutes | int + v_watchdog_marge | int }}"
+              wd_chauffage: "{{ states(v_chauffage_bin) == 'on' }}"
+              wd_session: "{{ states('input_boolean.spa_snapshot_fait') == 'on' }}"
           - choose:
-              # Pompe trop longue, pas de chauffage, pas de session active → couper
+              # Pompe trop longue, chauffage inactif, pas de session → coupure
               - conditions:
                   - condition: template
                     value_template: >-
-                      {{ wd_minutes_pompe | int > wd_seuil | int
+                      {{ wd_minutes | int > wd_seuil | int
                          and not wd_chauffage
-                         and not wd_session_active }}
+                         and not wd_session }}
                 sequence:
                   - action: "{{ v_notify_service }}"
                     data:
-                      title: "SPA — Watchdog autonome : coupure"
+                      title: "SPA — Watchdog : coupure de securite"
                       message: >-
-                        Pompe active {{ wd_minutes_pompe }} min (seuil {{ wd_seuil }} min)
-                        sans session active. Coupure de securite.
+                        Pompe active {{ wd_minutes }} min sans session (seuil {{ wd_seuil }} min).
+                        Coupure effectuee.
                   - action: homeassistant.turn_off
                     target:
                       entity_id: !input switch_pompe
@@ -1237,22 +1175,22 @@ actions:
                   - action: input_boolean.turn_off
                     target:
                       entity_id: input_boolean.spa_snapshot_fait
-              # Pompe longue mais chauffage actif → juste une alerte
+              # Pompe longue mais chauffage actif → alerte seulement
               - conditions:
                   - condition: template
-                    value_template: >-
-                      {{ wd_minutes_pompe | int > wd_seuil | int and wd_chauffage }}
+                    value_template: "{{ wd_minutes | int > wd_seuil | int and wd_chauffage }}"
                 sequence:
                   - action: "{{ v_notify_service }}"
                     data:
                       title: "SPA — Watchdog : pompe longue (chauffage actif)"
                       message: >-
-                        Pompe active {{ wd_minutes_pompe }} min (seuil {{ wd_seuil }} min).
-                        Chauffage actif : aucune coupure.
+                        Pompe active {{ wd_minutes }} min (seuil {{ wd_seuil }} min).
+                        Chauffage actif : pas de coupure.
 
-      # ══════════════════════════════════════════
-      # BOUCLE PRINCIPALE — debut_cycle uniquement
-      # ══════════════════════════════════════════
+      # ══════════════════════════════════════════════════════════════════════════
+      # BOUCLE PRINCIPALE
+      # Demarre a heure_debut, gere les N cycles avec pauses, bypass utilisation.
+      # ══════════════════════════════════════════════════════════════════════════
       - conditions:
           - condition: trigger
             id: debut_cycle
@@ -1263,10 +1201,7 @@ actions:
             entity_id: input_boolean.spa_recovery_running
             state: "off"
         sequence:
-          # Forcer la remise a zero du snapshot au demarrage planifie.
-          # Si spa_snapshot_fait est reste a ON (etat fantome apres reset ou reboot),
-          # cela bloquait le snapshot et donc toute la session. On le remet a off
-          # systematiquement ici : debut_cycle repart toujours de zero.
+          # Remise a zero du snapshot (evite les etats fantomes d une session precedente)
           - action: input_boolean.turn_off
             target:
               entity_id: input_boolean.spa_snapshot_fait
@@ -1274,7 +1209,6 @@ actions:
               seconds: 2
 
           - choose:
-
               - conditions:
                   - condition: template
                     value_template: "{{ v_mode == 'Inactif' }}"
@@ -1305,7 +1239,7 @@ actions:
                   - condition: template
                     value_template: "{{ v_mode in ['Automatique', 'Eco'] }}"
                 sequence:
-
+                  # Verification connexion
                   - choose:
                       - conditions:
                           - condition: state
@@ -1315,9 +1249,10 @@ actions:
                           - action: "{{ v_notify_service }}"
                             data:
                               title: "SPA — Impossible de demarrer"
-                              message: "Le SPA est hors connexion. Verifiez l'ESP8266."
+                              message: "SPA hors connexion. Verifiez l'ESP8266."
                           - stop: "SPA hors connexion"
 
+                  # Verification entites internes
                   - choose:
                       - conditions:
                           - condition: template
@@ -1336,12 +1271,11 @@ actions:
                             data:
                               title: "SPA — Entites manquantes"
                               message: >-
-                                Une ou plusieurs entites internes sont manquantes.
-                                Verifiez que le bloc configuration.yaml a bien ete ajoute
-                                et que Home Assistant a ete redemarre.
+                                Entites internes manquantes.
+                                Verifiez configuration.yaml et redemarrez HA.
                           - stop: "Entites manquantes"
 
-                  # Snapshot de session
+                  # Snapshot de debut de session
                   - action: input_number.set_value
                     target:
                       entity_id: input_number.spa_snapshot_pump_time
@@ -1361,18 +1295,19 @@ actions:
                     data:
                       value: 1
 
-                  # ── BOUCLE CYCLES ──
+                  # ── BOUCLE CYCLES ──────────────────────────────────────────
                   - repeat:
                       count: "{{ v_nb_cycles | int }}"
                       sequence:
 
+                        # Securites en debut de chaque cycle
                         - choose:
                             - conditions:
                                 - condition: state
                                   entity_id: input_boolean.spa_stoppe
                                   state: "on"
                               sequence:
-                                - stop: "STOP urgence actif"
+                                - stop: "STOP urgence"
 
                         - choose:
                             - conditions:
@@ -1383,17 +1318,15 @@ actions:
                                 - action: "{{ v_notify_service }}"
                                   data:
                                     title: "SPA — Connexion perdue"
-                                    message: "Connexion perdue au cycle {{ repeat.index }} / {{ v_nb_cycles }}."
+                                    message: "Connexion perdue au cycle {{ repeat.index }}/{{ v_nb_cycles }}."
                                 - stop: "Connexion perdue"
 
+                        # Calcul des variables du cycle
                         - variables:
+                            # Temperature et palier
                             temp_actuelle: >-
                               {% set t = states(v_temp) %}
-                              {% if t in ['unknown', 'unavailable'] %}
-                                {{ v_seuil_haut | int }}
-                              {% else %}
-                                {{ t | float(v_seuil_haut) }}
-                              {% endif %}
+                              {{ v_seuil_haut | int if t in ['unknown', 'unavailable'] else t | float(v_seuil_haut) }}
                             temp_capteur_ko: >-
                               {{ states(v_temp) in ['unknown', 'unavailable'] }}
                             duree_base_cycle: >-
@@ -1404,57 +1337,77 @@ actions:
                               {% else %}
                                 {{ v_duree_haut | int }}
                               {% endif %}
-                            air_time_minutes: >-
-                              {% set diff = (states(v_air_time) | float(0) - states('input_number.spa_snapshot_air_time') | float(0)) * 60 %}
-                              {{ 0 if diff < 0 or diff > 1440 else diff | round(0) | int }}
+                            # Bonus bulles depuis debut de session
+                            air_time_min: >-
+                              {% set diff = (states(v_air_time) | float(0) - states(v_snapshot_air) | float(0)) * 60 %}
+                              {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
                             bonus_minutes: >-
-                              {% if air_time_minutes | int >= v_seuil_bonus %}
+                              {% if air_time_min | int >= v_seuil_bonus %}
                                 {{ v_bonus_long | int }}
-                              {% elif air_time_minutes | int >= v_seuil_bonus_court %}
+                              {% elif air_time_min | int >= v_seuil_bonus_court %}
                                 {{ v_bonus_court | int }}
                               {% else %}
                                 0
                               {% endif %}
+                            # Objectif total de la session
                             duree_totale_cycle: >-
                               {% set base = (duree_base_cycle | int / 2) | round(0) | int if v_mode == 'Eco' else duree_base_cycle | int %}
-                              {{ base + (bonus_minutes | int) }}
-                            minutes_filtrees_cycle: >-
-                              {% set diff = (states(v_pump_time) | float(0) - states('input_number.spa_snapshot_pump_time') | float(0)) * 60 %}
-                              {{ 0 if diff < 0 or diff > 1440 else diff | round(0) | int }}
-                            minutes_restantes_cycle: >-
-                              {{ [duree_totale_cycle | int - minutes_filtrees_cycle | int, 0] | max }}
-                            cycles_restants_loop: >-
+                              {{ base + bonus_minutes | int }}
+                            # Filtration reelle depuis le snapshot
+                            min_filtrees: >-
+                              {% set diff = (states(v_pump_time) | float(0) - states(v_snapshot_pump) | float(0)) * 60 %}
+                              {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
+                            min_restantes: >-
+                              {{ [duree_totale_cycle | int - min_filtrees | int, 0] | max }}
+                            # Cycles restants (celui-ci inclus)
+                            cycles_restants_now: >-
                               {{ v_nb_cycles | int - repeat.index | int + 1 }}
+                            # Duree de CE cycle (repartition equitable des minutes restantes)
                             duree_ce_cycle_brut: >-
-                              {{ 0 if minutes_restantes_cycle <= 0 else (minutes_restantes_cycle / cycles_restants_loop) | round(0) | int }}
+                              {{ 0 if min_restantes | int <= 0 else (min_restantes | int / cycles_restants_now | int) | round(0) | int }}
                             duree_ce_cycle: >-
-                              {% if duree_ce_cycle_brut | int == 0 %}
+                              {% if duree_ce_cycle_brut | int <= 0 %}
                                 0
                               {% elif duree_ce_cycle_brut | int < v_duree_min | int %}
                                 {{ v_duree_min | int }}
                               {% else %}
                                 {{ duree_ce_cycle_brut | int }}
                               {% endif %}
+                            # Intervalle dynamique : temps restant dans la plage / cycles restants
                             intervalle_entre_cycles: >-
-                              {% set pause = ((v_plage_minutes | int - duree_totale_cycle | int) / (v_nb_cycles | int)) | round(0) | int %}
+                              {% set n = now().hour * 60 + now().minute %}
+                              {% set f = v_heure_fin_min | int %}
+                              {% set plage_rest = [f - n, 0] | max if v_heure_fin_min | int > v_heure_debut_min | int else [1440 - n + f, 0] | max %}
+                              {% set cycles_apres = [v_nb_cycles | int - repeat.index | int, 1] | max %}
+                              {% set pause = ((plage_rest | int - min_restantes | int) / cycles_apres | int) | round(0) | int %}
                               {{ [pause, v_pause_min_off | int] | max }}
+                            # Verification depassement heure de fin (temps reel)
                             depasse_heure_fin: >-
                               {% set n = now().hour * 60 + now().minute %}
-                              {% set fin_cycle = n + (duree_ce_cycle | int) %}
+                              {% set fin = n + duree_ce_cycle | int %}
                               {% set d = v_heure_debut_min | int %}
                               {% set f = v_heure_fin_min | int %}
                               {% if f > d %}
-                                {{ fin_cycle > f }}
+                                {{ fin > f }}
                               {% else %}
-                                {% if n >= d %}
-                                  {{ fin_cycle > 1440 + f }}
-                                {% else %}
-                                  {{ fin_cycle > f }}
-                                {% endif %}
+                                {{ fin > (1440 + f) if n >= d else fin > f }}
                               {% endif %}
-                            skip_coupure: >-
+                            # Bypass si utilisation en cours (chauffage ou bulles)
+                            utilisation_active: >-
                               {{ states(v_chauffage_bin) == 'on' or states(v_bulles) == 'on' }}
+                            pompe_active: >-
+                              {{ states(v_pompe) == 'on' }}
+                            bypass_cycle: >-
+                              {{ utilisation_active and pompe_active }}
+                            # Minutes de pompe depuis le snapshot (pour le message bypass)
+                            pompe_min_actives: >-
+                              {% set diff = (states(v_pump_time) | float(0) - states(v_snapshot_pump) | float(0)) * 60 %}
+                              {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
+                            # skip_coupure : ne pas couper si utilisation active
+                            skip_coupure: >-
+                              {{ utilisation_active }}
 
+                        # Mise a jour objectif et bonus dans les helpers
                         - action: input_number.set_value
                           target:
                             entity_id: input_number.spa_duree_objectif
@@ -1466,6 +1419,7 @@ actions:
                           data:
                             value: "{{ bonus_minutes | int }}"
 
+                        # Alerte capteur temperature KO
                         - choose:
                             - conditions:
                                 - condition: template
@@ -1473,11 +1427,12 @@ actions:
                               sequence:
                                 - action: "{{ v_notify_service }}"
                                   data:
-                                    title: "SPA — Capteur temperature indisponible"
+                                    title: "SPA — Capteur temperature KO"
                                     message: >-
-                                      Le capteur temperature est KO (unavailable).
-                                      Filtration en mode securite : palier haut ({{ v_duree_haut }} min).
+                                      Capteur indisponible. Filtration en securite
+                                      au palier haut ({{ v_duree_haut }} min).
 
+                        # Depassement heure de fin → stop
                         - choose:
                             - conditions:
                                 - condition: template
@@ -1486,9 +1441,12 @@ actions:
                                 - action: "{{ v_notify_service }}"
                                   data:
                                     title: "SPA — Cycle annule"
-                                    message: "Le cycle {{ repeat.index }}/{{ v_nb_cycles }} depasserait l'heure de fin."
+                                    message: >-
+                                      Cycle {{ repeat.index }}/{{ v_nb_cycles }} annule :
+                                      depasserait l'heure de fin.
                                 - stop: "Depassement heure de fin"
 
+                        # Objectif deja atteint → stop + coupure
                         - choose:
                             - conditions:
                                 - condition: template
@@ -1496,8 +1454,9 @@ actions:
                               sequence:
                                 - action: "{{ v_notify_service }}"
                                   data:
-                                    title: "SPA — Filtration terminee"
-                                    message: "Objectif atteint ({{ minutes_filtrees_cycle }}/{{ duree_totale_cycle }} min)."
+                                    title: "SPA — Objectif atteint"
+                                    message: >-
+                                      Filtration terminee : {{ min_filtrees }}/{{ duree_totale_cycle }} min.
                                 - choose:
                                     - conditions:
                                         - condition: state
@@ -1524,20 +1483,7 @@ actions:
                                     entity_id: input_boolean.spa_snapshot_fait
                                 - stop: "Objectif atteint"
 
-                        # Bypass si chauffage actif et pompe deja en marche
-                        - variables:
-                            pompe_deja_active: >-
-                              {{ states(v_pompe) == 'on' }}
-                            chauffage_en_cours: >-
-                              {{ states(v_chauffage_bin) == 'on' }}
-                            bypass_cycle: >-
-                              {{ (chauffage_en_cours or states(v_bulles) == 'on') and pompe_deja_active }}
-                            # Depuis combien de minutes la pompe tourne-t-elle (approx)
-                            pompe_minutes_actives: >-
-                              {% set diff = (states(v_pump_time) | float(0) - states('input_number.spa_snapshot_pump_time') | float(0)) * 60 %}
-                              {{ [diff | round(0) | int, 0] | max }}
-
-                        # BYPASS : chauffage actif + pompe deja en marche
+                        # ── BYPASS : utilisation en cours ──────────────────
                         - choose:
                             - conditions:
                                 - condition: template
@@ -1546,7 +1492,9 @@ actions:
                                 - action: "{{ v_notify_service }}"
                                   data:
                                     title: "SPA — Cycle {{ repeat.index }}/{{ v_nb_cycles }} bypasse"
-                                    message: "Chauffage actif, pompe en marche depuis {{ pompe_minutes_actives }} min. Cycle bypasse, pompe continue. Reprise au prochain cycle."
+                                    message: >-
+                                      Chauffage ou bulles actifs (pompe active
+                                      {{ pompe_min_actives }} min). Cycle bypasse.
                                 - action: input_select.select_option
                                   target:
                                     entity_id: input_select.spa_state
@@ -1555,7 +1503,7 @@ actions:
                                 - delay:
                                     minutes: "{{ duree_ce_cycle | int }}"
 
-                        # CYCLE NORMAL : pas de bypass
+                        # ── CYCLE NORMAL ───────────────────────────────────
                         - choose:
                             - conditions:
                                 - condition: template
@@ -1568,8 +1516,12 @@ actions:
                                       sequence:
                                         - action: "{{ v_notify_service }}"
                                           data:
-                                            title: "SPA — Cycle {{ repeat.index }}/{{ v_nb_cycles }} demarre"
-                                            message: "Duree : {{ duree_ce_cycle }} min. Objectif : {{ duree_totale_cycle }} min ({{ minutes_filtrees_cycle }} min filtrees). Temp : {{ temp_actuelle }}°C."
+                                            title: "SPA — Cycle {{ repeat.index }}/{{ v_nb_cycles }}"
+                                            message: >-
+                                              Duree : {{ duree_ce_cycle }} min.
+                                              Objectif : {{ duree_totale_cycle }} min
+                                              ({{ min_filtrees }} filtrees).
+                                              Temperature : {{ temp_actuelle }}°C.
                                 - choose:
                                     - conditions:
                                         - condition: state
@@ -1598,6 +1550,7 @@ actions:
                                 - delay:
                                     minutes: "{{ duree_ce_cycle | int }}"
 
+                        # Fin du cycle (bypass ou normal)
                         - action: input_select.select_option
                           target:
                             entity_id: input_select.spa_state
@@ -1609,29 +1562,34 @@ actions:
                           data:
                             value: "{{ repeat.index | int }}"
 
+                        # ── DERNIER CYCLE ──────────────────────────────────
                         - choose:
-
-                            # DERNIER CYCLE
                             - conditions:
                                 - condition: template
                                   value_template: "{{ repeat.index == v_nb_cycles | int }}"
                               sequence:
                                 - variables:
-                                    minutes_filtrees_final: >-
-                                      {% set diff = (states(v_pump_time) | float(0) - states('input_number.spa_snapshot_pump_time') | float(0)) * 60 %}
-                                      {{ 0 if diff < 0 or diff > 1440 else diff | round(0) | int }}
+                                    min_filtrees_final: >-
+                                      {% set diff = (states(v_pump_time) | float(0) - states(v_snapshot_pump) | float(0)) * 60 %}
+                                      {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
                                     bonus_restant: >-
-                                      {{ [duree_totale_cycle | int - minutes_filtrees_final | int, 0] | max }}
+                                      {{ [duree_totale_cycle | int - min_filtrees_final | int, 0] | max }}
 
+                                # Cycle bonus bulles (si bulles utilisees et pas d utilisation active)
                                 - choose:
                                     - conditions:
                                         - condition: template
-                                          value_template: "{{ bonus_minutes | int > 0 and bonus_restant | int > 0 and not skip_coupure }}"
+                                          value_template: >-
+                                            {{ bonus_minutes | int > 0
+                                               and bonus_restant | int > 0
+                                               and not skip_coupure }}
                                       sequence:
                                         - action: "{{ v_notify_service }}"
                                           data:
-                                            title: "SPA — Cycle bonus en cours"
-                                            message: "Bulles utilisees ({{ air_time_minutes }} min). Cycle bonus de {{ bonus_restant }} min."
+                                            title: "SPA — Cycle bonus bulles"
+                                            message: >-
+                                              Session bulles : {{ air_time_min }} min.
+                                              Cycle bonus : {{ bonus_restant }} min.
                                         - action: input_select.select_option
                                           target:
                                             entity_id: input_select.spa_state
@@ -1651,6 +1609,7 @@ actions:
                                           target:
                                             entity_id: !input switch_pompe
 
+                                # Coupure finale
                                 - choose:
                                     - conditions:
                                         - condition: template
@@ -1658,12 +1617,10 @@ actions:
                                       sequence:
                                         - action: "{{ v_notify_service }}"
                                           data:
-                                            title: "SPA — Filtration terminee, SPA maintenu"
+                                            title: "SPA — Session terminee (SPA maintenu)"
                                             message: >-
                                               Filtration terminee ({{ duree_totale_cycle }} min).
                                               Chauffage ou bulles actifs : SPA reste allume.
-                                              Eteignez manuellement pour couper.
-
                                     - conditions:
                                         - condition: template
                                           value_template: "{{ v_autoriser_ext }}"
@@ -1683,11 +1640,10 @@ actions:
                                         - action: homeassistant.turn_off
                                           target:
                                             entity_id: !input switch_power
-
                                   default:
                                     - action: "{{ v_notify_service }}"
                                       data:
-                                        title: "SPA — Session terminee (SPA maintenu)"
+                                        title: "SPA — Session terminee (extinction desactivee)"
                                         message: >-
                                           Filtration terminee ({{ duree_totale_cycle }} min).
                                           Extinction non autorisee : SPA reste allume.
@@ -1696,31 +1652,31 @@ actions:
                                   target:
                                     entity_id: input_boolean.spa_snapshot_fait
 
+                                # Watchdog fin de session
                                 - choose:
                                     - conditions:
                                         - condition: template
                                           value_template: "{{ v_watchdog_actif }}"
                                       sequence:
                                         - variables:
-                                            minutes_reelles: >-
-                                              {% set diff = (states(v_pump_time) | float(0) - states('input_number.spa_snapshot_pump_time') | float(0)) * 60 %}
-                                              {{ 0 if diff < 0 else diff | round(0) | int }}
-                                            seuil_watchdog: >-
-                                              {{ v_plage_minutes | int + v_watchdog_marge | int }}
+                                            wd_min_session: >-
+                                              {% set diff = (states(v_pump_time) | float(0) - states(v_snapshot_pump) | float(0)) * 60 %}
+                                              {{ [diff | round(0) | int, 0] | max if diff < 1440 else 0 }}
+                                            wd_seuil_session: "{{ v_plage_minutes | int + v_watchdog_marge | int }}"
                                         - choose:
                                             - conditions:
                                                 - condition: template
                                                   value_template: >-
-                                                    {{ minutes_reelles | int > seuil_watchdog | int
+                                                    {{ wd_min_session | int > wd_seuil_session | int
                                                        and states(v_chauffage_bin) != 'on' }}
                                               sequence:
                                                 - action: "{{ v_notify_service }}"
                                                   data:
-                                                    title: "SPA — Watchdog : pompe anormalement longue"
+                                                    title: "SPA — Watchdog : session trop longue"
                                                     message: >-
-                                                      Pompe active {{ minutes_reelles }} min
-                                                      (seuil {{ seuil_watchdog }} min).
-                                                      Coupure de securite effectuee.
+                                                      Session {{ wd_min_session }} min
+                                                      (seuil {{ wd_seuil_session }} min).
+                                                      Coupure de securite.
                                                 - action: homeassistant.turn_off
                                                   target:
                                                     entity_id: !input switch_pompe
@@ -1732,18 +1688,18 @@ actions:
                                             - conditions:
                                                 - condition: template
                                                   value_template: >-
-                                                    {{ minutes_reelles | int > seuil_watchdog | int
+                                                    {{ wd_min_session | int > wd_seuil_session | int
                                                        and states(v_chauffage_bin) == 'on' }}
                                               sequence:
                                                 - action: "{{ v_notify_service }}"
                                                   data:
-                                                    title: "SPA — Watchdog : pompe longue (chauffage actif)"
+                                                    title: "SPA — Watchdog : session longue (chauffage)"
                                                     message: >-
-                                                      Pompe active {{ minutes_reelles }} min
-                                                      (seuil {{ seuil_watchdog }} min).
-                                                      Chauffage actif : aucune coupure effectuee.
+                                                      Session {{ wd_min_session }} min
+                                                      (seuil {{ wd_seuil_session }} min).
+                                                      Chauffage actif : pas de coupure.
 
-                          # CYCLE INTERMEDIAIRE
+                          # ── CYCLES INTERMEDIAIRES ──────────────────────────
                           default:
                             - choose:
                                 - conditions:
@@ -1758,16 +1714,13 @@ actions:
                                     - action: homeassistant.turn_off
                                       target:
                                         entity_id: !input switch_power
-
                             - action: input_select.select_option
                               target:
                                 entity_id: input_select.spa_state
                               data:
                                 option: "pause"
-
                             - delay:
                                 minutes: "{{ intervalle_entre_cycles | int }}"
-
                             - action: input_select.select_option
                               target:
                                 entity_id: input_select.spa_state
