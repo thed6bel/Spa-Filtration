@@ -212,6 +212,13 @@ Toutes les modifications importantes de ce blueprint SPA sont documentées ici.
 
 ---
 
+## [3.0.3]
+### Corrections v3.0.3 
+  - spa_en_utilisation recalcule en temps reel avant chaque coupure
+   (cycle intermediaire, fin de session, objectif atteint). Corrige
+   le bug ou la pompe et le power etaient coupes malgre le chauffage
+   actif car la variable etait perimee apres le delay du cycle
+
 ## [3.0.0]
 ### Corrections v3.0.0
   - Refactoring complet : suppression code mort, formules unifiees,
