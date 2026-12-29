@@ -1,0 +1,28 @@
+# Package HELPERS V4 (a conserver) - a copier dans config/packages/
+input_button:
+  spa_v4_stop: {name: SPA V4 STOP}
+  spa_v4_reset: {name: SPA V4 Reset}
+  spa_v4_melange: {name: SPA V4 Melange}
+
+input_boolean:
+  spa_v4_bulles_actives: {name: SPA V4 Bulles vues allumees}
+  spa_v4_stoppe: {name: SPA V4 Stoppe}
+  spa_v4_auto_demande: {name: SPA V4 Pompe demandee par automatisation}
+
+# Pas de "initial" : les valeurs sont restaurees apres un redemarrage
+input_number:
+  spa_v4_minutes_jour: {name: SPA V4 Minutes filtrees, min: 0, max: 100000, step: 0.01, mode: box}
+  spa_v4_minutes_bulles: {name: SPA V4 Minutes bulles, min: 0, max: 100000, step: 0.01, mode: box}
+  spa_v4_bonus_hors_plage: {name: SPA V4 Bonus hors plage restant, min: 0, max: 100000, step: 0.01, mode: box}
+  spa_v4_dernier_pompe: {name: SPA V4 Dernier compteur pompe, min: 0, max: 1000000, step: 0.001, mode: box}
+  spa_v4_dernier_air: {name: SPA V4 Dernier compteur bulles, min: 0, max: 1000000, step: 0.001, mode: box}
+
+input_datetime:
+  spa_v4_jour: {name: SPA V4 Debut de journee, has_date: true, has_time: true}
+  spa_v4_fin_manuel: {name: SPA V4 Fin minuteur manuel, has_date: true, has_time: true}
+  spa_v4_fin_bulles: {name: SPA V4 Dernier arret bulles, has_date: true, has_time: true}
+
+input_select:
+  spa_v4_etat:
+    name: SPA V4 Etat
+    options: [attente, filtration, utilisation, manuel, force, inactif, stoppe, hors_ligne]

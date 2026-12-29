@@ -1,0 +1,1332 @@
+# Package de tests V4 - a copier dans config/packages/
+script:
+  spa_v4_log:
+    alias: SPA V4 log
+    mode: queued
+    fields:
+      test: {}
+      etape: {}
+      ok: {}
+    sequence:
+    - action: notify.send_message
+      target:
+        entity_id: notify.spa_v4_debug
+      data:
+        message: '{{ {''heure'': now().isoformat(timespec=''seconds''), ''test'': test, ''etape'': etape, ''ok'': ok, ''etat'': states(''input_select.spa_v4_etat''), ''power'': states(''switch.sim_spa_power''), ''pompe'': states(''switch.sim_spa_pompe''), ''bulles'': states(''switch.sim_spa_bulles''), ''chauffage'': states(''input_boolean.sim_spa_chauffage''), ''wifi'': states(''input_boolean.sim_spa_connexion''),  ''minutes'': states(''input_number.spa_v4_minutes_jour''), ''minutes_bulles'': states(''input_number.spa_v4_minutes_bulles''), ''bonus_restant'': states(''input_number.spa_v4_bonus_hors_plage''), ''auto'': states(''input_boolean.spa_v4_auto_demande''), ''fin_manuel'': states(''input_datetime.spa_v4_fin_manuel''), ''fin_bulles'': states(''input_datetime.spa_v4_fin_bulles''), ''compteur_pompe'': states(''input_number.sim_spa_pompe_heures'')} | to_json }}'
+  spa_v4_init:
+    alias: SPA V4 init
+    sequence:
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_temp
+      data:
+        value: 30
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_vitesse
+      data:
+        value: 1
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 75
+    - action: input_button.press
+      target:
+        entity_id: input_button.spa_v4_reset
+    - delay:
+        seconds: 70
+  spa_v4_a_quota:
+    alias: SPA V4 test a_quota
+    sequence:
+    - action: script.spa_v4_init
+    - action: script.spa_v4_log
+      data:
+        test: a_quota
+        etape: demarrage
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_quota
+        etape: quota atteint
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') and is_state(''switch.sim_spa_power'',''off'') and is_state(''input_select.spa_v4_etat'',''attente'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_a_wifi:
+    alias: SPA V4 test a_wifi
+    sequence:
+    - action: script.spa_v4_init
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_wifi
+        etape: hors ligne
+        ok: '{{ is_state(''input_select.spa_v4_etat'',''hors_ligne'') }}'
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 10 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_wifi
+        etape: reprise
+        ok: '{{ states(''input_number.spa_v4_minutes_jour'') | float(0) >= 10 and is_state(''input_select.spa_v4_etat'',''filtration'') }}'
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 20 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_wifi
+        etape: quota atteint
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_a_bulles_non_stop:
+    alias: SPA V4 test a_bulles_non_stop
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_bulles
+    - delay:
+        seconds: 300
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_bulles_non_stop
+        etape: rien n est coupe
+        ok: '{{ is_state(''switch.sim_spa_bulles'',''on'') and is_state(''switch.sim_spa_power'',''on'') and is_state(''input_select.spa_v4_etat'',''utilisation'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_a_pompe_manuelle:
+    alias: SPA V4 test a_pompe_manuelle
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_pompe_manuelle
+        etape: laisse tourner
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') and is_state(''input_select.spa_v4_etat'',''manuel'') }}'
+    - delay:
+        seconds: 130
+    - action: script.spa_v4_log
+      data:
+        test: a_pompe_manuelle
+        etape: coupure
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') and is_state(''switch.sim_spa_power'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_a_usage_apres_quota:
+    alias: SPA V4 test a_usage_apres_quota
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_bulles
+    - delay:
+        seconds: 240
+    - action: script.spa_v4_log
+      data:
+        test: a_usage_apres_quota
+        etape: bulles et chauffage
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') and is_state(''switch.sim_spa_power'',''on'') and is_state(''switch.sim_spa_bulles'',''on'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - delay:
+        seconds: 180
+    - action: script.spa_v4_log
+      data:
+        test: a_usage_apres_quota
+        etape: chauffage seul
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') and is_state(''switch.sim_spa_power'',''on'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - delay:
+        seconds: 300
+    - action: script.spa_v4_log
+      data:
+        test: a_usage_apres_quota
+        etape: coupure apres usage
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') and is_state(''switch.sim_spa_power'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_a_cycles_bulles:
+    alias: SPA V4 test a_cycles_bulles
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_bulles_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_bulles_heures'') | float(0) + 1 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - delay:
+        seconds: 130
+    - action: script.spa_v4_log
+      data:
+        test: a_cycles_bulles
+        etape: session courte sans bonus
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_bulles_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_bulles_heures'') | float(0) + 5 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - delay:
+        seconds: 130
+    - action: script.spa_v4_log
+      data:
+        test: a_cycles_bulles
+        etape: bonus court
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_bulles_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_bulles_heures'') | float(0) + 10 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - delay:
+        seconds: 130
+    - action: script.spa_v4_log
+      data:
+        test: a_cycles_bulles
+        etape: bonus long
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + ([41.5 - states(''input_number.spa_v4_minutes_jour'') | float(0), 0] | max) / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_cycles_bulles
+        etape: bonus filtre une fois
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') and 39.5 <= states(''input_number.spa_v4_minutes_jour'') | float(0) <= 44.5 }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_a_stop_reset:
+    alias: SPA V4 test a_stop_reset
+    sequence:
+    - action: script.spa_v4_init
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: input_button.press
+      target:
+        entity_id: input_button.spa_v4_stop
+    - delay:
+        seconds: 30
+    - action: script.spa_v4_log
+      data:
+        test: a_stop_reset
+        etape: stop
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') and is_state(''switch.sim_spa_power'',''on'') and is_state(''input_select.spa_v4_etat'',''stoppe'') }}'
+    - action: input_button.press
+      target:
+        entity_id: input_button.spa_v4_melange
+    - delay:
+        seconds: 30
+    - action: script.spa_v4_log
+      data:
+        test: a_stop_reset
+        etape: melange refuse
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - delay:
+        seconds: 70
+    - action: input_button.press
+      target:
+        entity_id: input_button.spa_v4_reset
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_stop_reset
+        etape: reset relance
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_a_melange:
+    alias: SPA V4 test a_melange
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 28 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: input_button.press
+      target:
+        entity_id: input_button.spa_v4_melange
+    - delay:
+        seconds: 30
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 2 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_melange
+        etape: melange maintenu apres quota
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - delay:
+        seconds: 130
+    - action: script.spa_v4_log
+      data:
+        test: a_melange
+        etape: coupure
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_a_pompe_eteinte:
+    alias: SPA V4 test a_pompe_eteinte
+    sequence:
+    - action: script.spa_v4_init
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 75
+    - action: script.spa_v4_log
+      data:
+        test: a_pompe_eteinte
+        etape: redemarre car quota en cours
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_a_compteur_zero:
+    alias: SPA V4 test a_compteur_zero
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 10 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: 0
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: a_compteur_zero
+        etape: minutes conservees
+        ok: '{{ 10 <= states(''input_number.spa_v4_minutes_jour'') | float(0) <= 16 }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_b_bonus_hors_plage:
+    alias: SPA V4 test b_bonus_hors_plage
+    sequence:
+    - action: script.spa_v4_init
+    - action: script.spa_v4_log
+      data:
+        test: b_bonus_hors_plage
+        etape: rien hors plage
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_bulles_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_bulles_heures'') | float(0) + 10 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - delay:
+        seconds: 130
+    - action: script.spa_v4_log
+      data:
+        test: b_bonus_hors_plage
+        etape: bonus lance
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 5 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: b_bonus_hors_plage
+        etape: bonus termine
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') and is_state(''switch.sim_spa_power'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_c_bulles_a_cheval:
+    alias: SPA V4 test c_bulles_a_cheval
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_bulles_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_bulles_heures'') | float(0) + 20 / 60) | round(3) }}'
+    - delay:
+        seconds: 600
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - delay:
+        seconds: 130
+    - action: script.spa_v4_log
+      data:
+        test: c_bulles_a_cheval
+        etape: bonus apres la plage
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 10 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: c_bulles_a_cheval
+        etape: termine
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_d_eco:
+    alias: SPA V4 test d_eco
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 15 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: d_eco
+        etape: moitie de la duree
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_e_force:
+    alias: SPA V4 test e_force
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 60 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: e_force
+        etape: toujours allumee
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') and is_state(''input_select.spa_v4_etat'',''force'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_f_inactif:
+    alias: SPA V4 test f_inactif
+    sequence:
+    - action: script.spa_v4_init
+    - action: script.spa_v4_log
+      data:
+        test: f_inactif
+        etape: pas de filtration
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: f_inactif
+        etape: manuel accepte
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - delay:
+        seconds: 130
+    - action: script.spa_v4_log
+      data:
+        test: f_inactif
+        etape: coupure
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_g_paliers:
+    alias: SPA V4 test g_paliers
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_temp
+      data:
+        value: 20
+    - delay:
+        seconds: 70
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 10 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: g_paliers
+        etape: palier bas
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_temp
+      data:
+        value: 37
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: g_paliers
+        etape: palier haut relance
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: g_paliers
+        etape: palier haut atteint
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_x_wifi_bulles:
+    alias: SPA V4 test x_wifi_bulles
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_bulles
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_bulles
+    - delay:
+        seconds: 30
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 30
+    - action: script.spa_v4_log
+      data:
+        test: x_wifi_bulles
+        etape: delai apres bulles respecte
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') and is_state(''input_select.spa_v4_etat'',''utilisation'') }}'
+    - delay:
+        seconds: 300
+    - action: script.spa_v4_log
+      data:
+        test: x_wifi_bulles
+        etape: coupure ensuite
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_x_wifi_manuel:
+    alias: SPA V4 test x_wifi_manuel
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_pompe
+    - delay:
+        seconds: 150
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 70
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 40
+    - action: script.spa_v4_log
+      data:
+        test: x_wifi_manuel
+        etape: nouveau minuteur
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') and is_state(''input_select.spa_v4_etat'',''manuel'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_x_wifi_instable:
+    alias: SPA V4 test x_wifi_instable
+    sequence:
+    - action: script.spa_v4_init
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+    - delay:
+        seconds: 10
+    - delay:
+        seconds: 70
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: x_wifi_instable
+        etape: quota atteint
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_x_rafale_stop:
+    alias: SPA V4 test x_rafale_stop
+    sequence:
+    - action: script.spa_v4_init
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_power
+    - delay:
+        seconds: 3
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: homeassistant.turn_on
+      target:
+        entity_id: switch.sim_spa_pompe
+    - delay:
+        seconds: 2
+    - action: input_button.press
+      target:
+        entity_id: input_button.spa_v4_stop
+    - delay:
+        seconds: 30
+    - action: script.spa_v4_log
+      data:
+        test: x_rafale_stop
+        etape: stop passe
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') and is_state(''input_select.spa_v4_etat'',''stoppe'') }}'
+    - delay:
+        seconds: 90
+    - action: script.spa_v4_log
+      data:
+        test: x_rafale_stop
+        etape: reste coupe
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: input_button.press
+      target:
+        entity_id: input_button.spa_v4_reset
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_x_melange_repete:
+    alias: SPA V4 test x_melange_repete
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 30 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: input_button.press
+      target:
+        entity_id: input_button.spa_v4_melange
+    - delay:
+        seconds: 90
+    - action: input_button.press
+      target:
+        entity_id: input_button.spa_v4_melange
+    - delay:
+        seconds: 60
+    - action: script.spa_v4_log
+      data:
+        test: x_melange_repete
+        etape: minuteur relance
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - delay:
+        seconds: 130
+    - action: script.spa_v4_log
+      data:
+        test: x_melange_repete
+        etape: coupure
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+    - action: homeassistant.turn_off
+      target:
+        entity_id: switch.sim_spa_bulles
+    - action: homeassistant.turn_off
+      target:
+        entity_id: input_boolean.sim_spa_chauffage
+    - action: homeassistant.turn_on
+      target:
+        entity_id: input_boolean.sim_spa_connexion
+  spa_v4_reboot_1:
+    alias: SPA V4 test reboot_1
+    sequence:
+    - action: script.spa_v4_init
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 10 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: reboot
+        etape: avant reboot
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''on'') }}'
+  spa_v4_reboot_2:
+    alias: SPA V4 test reboot_2
+    sequence:
+    - delay:
+        seconds: 90
+    - action: script.spa_v4_log
+      data:
+        test: reboot
+        etape: apres reboot
+        ok: '{{ states(''input_number.spa_v4_minutes_jour'') | float(0) >= 10 and is_state(''switch.sim_spa_pompe'',''on'') }}'
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.sim_spa_pompe_heures
+      data:
+        value: '{{ (states(''input_number.sim_spa_pompe_heures'') | float(0) + 20 / 60) | round(3) }}'
+    - delay:
+        seconds: 70
+    - action: script.spa_v4_log
+      data:
+        test: reboot
+        etape: quota atteint
+        ok: '{{ is_state(''switch.sim_spa_pompe'',''off'') }}'
+  spa_v4_a_tout:
+    alias: SPA V4 test A complet
+    sequence:
+    - action: script.spa_v4_a_quota
+    - action: script.spa_v4_a_wifi
+    - action: script.spa_v4_a_bulles_non_stop
+    - action: script.spa_v4_a_pompe_manuelle
+    - action: script.spa_v4_a_usage_apres_quota
+    - action: script.spa_v4_a_cycles_bulles
+    - action: script.spa_v4_a_stop_reset
+    - action: script.spa_v4_a_melange
+    - action: script.spa_v4_a_pompe_eteinte
+    - action: script.spa_v4_a_compteur_zero
+    - action: script.spa_v4_log
+      data:
+        test: a_tout
+        etape: fin
+        ok: '{{ true }}'
+  spa_v4_x_tout:
+    alias: SPA V4 test chaos complet
+    sequence:
+    - action: script.spa_v4_x_wifi_bulles
+    - action: script.spa_v4_x_wifi_manuel
+    - action: script.spa_v4_x_wifi_instable
+    - action: script.spa_v4_x_rafale_stop
+    - action: script.spa_v4_x_melange_repete
+    - action: script.spa_v4_log
+      data:
+        test: x_tout
+        etape: fin
+        ok: '{{ true }}'
