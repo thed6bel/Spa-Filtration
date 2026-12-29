@@ -1,0 +1,453 @@
+blueprint:
+  name: "SPA Lay-Z-SPA filtration V4_DEV"
+  description: "Filtration par quotas cumules, sans longues temporisations. Version de developpement."
+  domain: automation
+  homeassistant:
+    min_version: 2024.8.0
+  input:
+    switch_power:
+      name: Interrupteur power
+      selector:
+        entity:
+          filter:
+            domain: switch
+    switch_pompe:
+      name: Interrupteur pompe
+      selector:
+        entity:
+          filter:
+            domain: switch
+    switch_bulles:
+      name: Interrupteur bulles
+      selector:
+        entity:
+          filter:
+            domain: switch
+    binary_chauffage:
+      name: Capteur chauffage actif
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+    binary_connexion:
+      name: Capteur connexion WiFi
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+    sensor_temperature:
+      name: Temperature eau
+      selector:
+        entity:
+          filter:
+            domain: sensor
+    sensor_pump_time:
+      name: Temps pompe cumule (heures)
+      selector:
+        entity:
+          filter:
+            domain: sensor
+    sensor_air_time:
+      name: Temps bulles cumule (heures)
+      selector:
+        entity:
+          filter:
+            domain: sensor
+    heure_debut:
+      name: Heure de debut
+      default: "08:00:00"
+      selector:
+        time:
+    heure_fin:
+      name: Heure de fin
+      default: "22:00:00"
+      selector:
+        time:
+    mode_filtration:
+      name: Mode
+      default: Automatique
+      selector:
+        select:
+          options: [Automatique, Eco, Force, Inactif]
+    duree_jour:
+      name: Duree de filtration par jour (min)
+      default: 360
+      selector:
+        number: {min: 5, max: 1200, step: 5, mode: box}
+    nb_cycles:
+      name: Nombre de cycles
+      default: 3
+      selector:
+        number: {min: 1, max: 8, step: 1, mode: box}
+    duree_min:
+      name: Manque minimum pour relancer (min)
+      default: 15
+      selector:
+        number: {min: 1, max: 60, step: 1, mode: box}
+    autoriser_extinction:
+      name: Couper le power apres filtration
+      default: true
+      selector:
+        boolean:
+    paliers_actifs:
+      name: Utiliser les paliers de temperature (remplacent la duree par jour)
+      default: false
+      selector:
+        boolean:
+    seuil_temp_bas:
+      name: Seuil temperature basse
+      default: 25
+      selector:
+        number: {min: 10, max: 30, step: 1, mode: box}
+    seuil_temp_haut:
+      name: Seuil temperature haute
+      default: 35
+      selector:
+        number: {min: 25, max: 40, step: 1, mode: box}
+    duree_bas:
+      name: Duree palier bas (min)
+      default: 240
+      selector:
+        number: {min: 5, max: 1200, step: 5, mode: box}
+    duree_moyen:
+      name: Duree palier moyen (min)
+      default: 360
+      selector:
+        number: {min: 5, max: 1200, step: 5, mode: box}
+    duree_haut:
+      name: Duree palier haut (min)
+      default: 480
+      selector:
+        number: {min: 5, max: 1200, step: 5, mode: box}
+    seuil_bonus_court:
+      name: Bulles - seuil session courte (min)
+      default: 10
+      selector:
+        number: {min: 1, max: 60, step: 1, mode: box}
+    seuil_bonus_long:
+      name: Bulles - seuil session longue (min)
+      default: 30
+      selector:
+        number: {min: 5, max: 180, step: 1, mode: box}
+    bonus_court:
+      name: Bonus court (min)
+      default: 60
+      selector:
+        number: {min: 0, max: 240, step: 5, mode: box}
+    bonus_long:
+      name: Bonus long (min)
+      default: 120
+      selector:
+        number: {min: 0, max: 360, step: 5, mode: box}
+    bonus_hors_plage_actif:
+      name: Filtrer le bonus hors plage
+      default: true
+      selector:
+        boolean:
+    delai_post_utilisation:
+      name: Delai apres les bulles (min)
+      default: 30
+      selector:
+        number: {min: 0, max: 120, step: 1, mode: box}
+    duree_manuel:
+      name: Duree manuel et melange (min)
+      default: 30
+      selector:
+        number: {min: 1, max: 180, step: 1, mode: box}
+    notify_service:
+      name: Service de notification
+      default: notify.persistent_notification
+      selector:
+        text:
+    notifications_debug:
+      name: Notifier chaque demarrage
+      default: true
+      selector:
+        boolean:
+    heure_stats:
+      name: Heure du bilan
+      default: "23:00:00"
+      selector:
+        time:
+
+variables:
+  mode_filtration: !input mode_filtration
+  duree_jour: !input duree_jour
+  nb_cycles: !input nb_cycles
+  duree_min: !input duree_min
+  autoriser_extinction: !input autoriser_extinction
+  paliers_actifs: !input paliers_actifs
+  seuil_temp_bas: !input seuil_temp_bas
+  seuil_temp_haut: !input seuil_temp_haut
+  duree_bas: !input duree_bas
+  duree_moyen: !input duree_moyen
+  duree_haut: !input duree_haut
+  seuil_bonus_court: !input seuil_bonus_court
+  seuil_bonus_long: !input seuil_bonus_long
+  bonus_court: !input bonus_court
+  bonus_long: !input bonus_long
+  bonus_hors_plage_actif: !input bonus_hors_plage_actif
+  delai_post_utilisation: !input delai_post_utilisation
+  duree_manuel: !input duree_manuel
+  notify_service: !input notify_service
+  notifications_debug: !input notifications_debug
+  heure_debut: !input heure_debut
+  heure_fin: !input heure_fin
+  switch_power: !input switch_power
+  switch_pompe: !input switch_pompe
+  switch_bulles: !input switch_bulles
+  binary_chauffage: !input binary_chauffage
+  binary_connexion: !input binary_connexion
+  sensor_temperature: !input sensor_temperature
+  sensor_pump_time: !input sensor_pump_time
+  sensor_air_time: !input sensor_air_time
+
+mode: queued
+max: 10
+
+triggers:
+  - {trigger: time_pattern, minutes: "/1", id: tick}
+  - {trigger: homeassistant, event: start, id: ha_start}
+  - trigger: state
+    entity_id: [!input switch_pompe, !input binary_chauffage, !input switch_bulles]
+    id: changement
+  - {trigger: state, entity_id: !input switch_pompe, from: "on", to: "off", id: pompe_off}
+  - {trigger: state, entity_id: !input switch_bulles, from: "on", to: "off", id: bulles_off}
+  - {trigger: state, entity_id: !input binary_connexion, from: "on", to: "off", id: connexion_perdue}
+  - {trigger: state, entity_id: input_button.spa_v4_stop, not_from: [unavailable], not_to: [unavailable, unknown], id: stop}
+  - {trigger: state, entity_id: input_button.spa_v4_reset, not_from: [unavailable], not_to: [unavailable, unknown], id: reset}
+  - {trigger: state, entity_id: input_button.spa_v4_melange, not_from: [unavailable], not_to: [unavailable, unknown], id: melange}
+  - {trigger: time, at: !input heure_stats, id: bilan}
+
+actions:
+  # 1. Boutons et evenements
+  - if: [{condition: trigger, id: stop}]
+    then:
+      - {action: input_boolean.turn_on, target: {entity_id: input_boolean.spa_v4_stoppe}}
+      - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_fin_manuel}, data: {timestamp: 0}}
+      - action: "{{ notify_service }}"
+        data: {title: "SPA V4 - STOP", message: "Filtration stoppee. Appuyez sur Reset pour relancer."}
+  - if: [{condition: trigger, id: reset}]
+    then:
+      - {action: input_boolean.turn_off, target: {entity_id: input_boolean.spa_v4_stoppe}}
+      - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_fin_manuel}, data: {timestamp: 0}}
+      # Forcer une nouvelle journee : tous les compteurs repartent de zero
+      - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_jour}, data: {timestamp: 0}}
+  - if: [{condition: trigger, id: pompe_off}]
+    then:
+      - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_fin_manuel}, data: {timestamp: 0}}
+  - if: [{condition: trigger, id: connexion_perdue}]
+    then:
+      - action: "{{ notify_service }}"
+        data: {title: "SPA V4 - Connexion perdue", message: "Verifiez le module WiFi."}
+
+  # 2. Sans connexion, aucune commande
+  - if:
+      - condition: template
+        value_template: >-
+          {{ not is_state(binary_connexion, 'on')
+             or [states(switch_power), states(switch_pompe), states(switch_bulles),
+                 states(binary_chauffage), states(sensor_pump_time), states(sensor_air_time)]
+                | select('in', ['unknown', 'unavailable']) | list | count > 0 }}
+    then:
+      - {action: input_select.select_option, target: {entity_id: input_select.spa_v4_etat}, data: {option: hors_ligne}}
+      - stop: Hors ligne
+
+  # Fin des bulles : memorisee, meme si elles se sont eteintes pendant une coupure
+  - if: [{condition: state, entity_id: !input switch_bulles, state: "on"}]
+    then:
+      - {action: input_boolean.turn_on, target: {entity_id: input_boolean.spa_v4_bulles_actives}}
+    else:
+      - if: [{condition: state, entity_id: input_boolean.spa_v4_bulles_actives, state: "on"}]
+        then:
+          - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_fin_bulles}, data: {timestamp: "{{ now().timestamp() | int }}"}}
+          - {action: input_boolean.turn_off, target: {entity_id: input_boolean.spa_v4_bulles_actives}}
+
+  # 3. Nouvelle journee (commence a heure_debut)
+  - variables:
+      debut_jour: >-
+        {% set d = today_at(heure_debut) %}
+        {% if now() < d %}{% set d = d - timedelta(days=1) %}{% endif %}
+        {{ as_timestamp(d) | int }}
+  - if:
+      - condition: template
+        value_template: "{{ (state_attr('input_datetime.spa_v4_jour', 'timestamp') | float(0) - debut_jour) | abs > 60 }}"
+    then:
+      - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_jour}, data: {timestamp: "{{ debut_jour }}"}}
+      - action: input_number.set_value
+        target: {entity_id: [input_number.spa_v4_minutes_jour, input_number.spa_v4_minutes_bulles, input_number.spa_v4_bonus_hors_plage]}
+        data: {value: 0}
+      - {action: input_number.set_value, target: {entity_id: input_number.spa_v4_dernier_pompe}, data: {value: "{{ states(sensor_pump_time) | float(0) }}"}}
+      - {action: input_number.set_value, target: {entity_id: input_number.spa_v4_dernier_air}, data: {value: "{{ states(sensor_air_time) | float(0) }}"}}
+
+  # 4. Compteurs : on ajoute la progression depuis la derniere lecture
+  - variables:
+      plage: >-
+        {% set a = today_at(heure_debut) %}{% set b = today_at(heure_fin) %}
+        {% set m = ((b - a).total_seconds() / 60) | int %}
+        {{ m if m > 0 else m + 1440 }}
+      ecoule: "{{ (now().timestamp() - debut_jour) / 60 }}"
+      compteur_pompe: "{{ states(sensor_pump_time) | float(0) }}"
+      compteur_air: "{{ states(sensor_air_time) | float(0) }}"
+  - variables:
+      dans_plage: "{{ ecoule < plage }}"
+      delta_pompe: >-
+        {% set d = compteur_pompe - states('input_number.spa_v4_dernier_pompe') | float(0) %}
+        {% set d = compteur_pompe if d < 0 else d %}
+        {{ d * 60 if d <= 24 else 0 }}
+      delta_air: >-
+        {% set d = compteur_air - states('input_number.spa_v4_dernier_air') | float(0) %}
+        {% set d = compteur_air if d < 0 else d %}
+        {{ d * 60 if d <= 24 else 0 }}
+      bulles_avant: "{{ states('input_number.spa_v4_minutes_bulles') | float(0) }}"
+  - variables:
+      fait: "{{ states('input_number.spa_v4_minutes_jour') | float(0) + delta_pompe }}"
+      bulles_min: "{{ bulles_avant + delta_air }}"
+      bonus: >-
+        {{ bonus_long if bulles_min >= seuil_bonus_long - 0.5
+           else bonus_court if bulles_min >= seuil_bonus_court - 0.5 else 0 }}
+      bonus_avant: >-
+        {{ bonus_long if bulles_avant >= seuil_bonus_long - 0.5
+           else bonus_court if bulles_avant >= seuil_bonus_court - 0.5 else 0 }}
+  - variables:
+      # Bonus restant a filtrer : acquis a tout moment, decompte hors plage
+      du_bonus: >-
+        {% set du = states('input_number.spa_v4_bonus_hors_plage') | float(0) %}
+        {% set du = du if dans_plage else [du - delta_pompe, 0] | max %}
+        {{ du + (bonus - bonus_avant if bonus_hors_plage_actif else 0) }}
+  - {action: input_number.set_value, target: {entity_id: input_number.spa_v4_minutes_jour}, data: {value: "{{ fait | round(2) }}"}}
+  - {action: input_number.set_value, target: {entity_id: input_number.spa_v4_minutes_bulles}, data: {value: "{{ bulles_min | round(2) }}"}}
+  - {action: input_number.set_value, target: {entity_id: input_number.spa_v4_bonus_hors_plage}, data: {value: "{{ du_bonus | round(2) }}"}}
+  - {action: input_number.set_value, target: {entity_id: input_number.spa_v4_dernier_pompe}, data: {value: "{{ compteur_pompe }}"}}
+  - {action: input_number.set_value, target: {entity_id: input_number.spa_v4_dernier_air}, data: {value: "{{ compteur_air }}"}}
+
+  # 5. Bouton Melange
+  - if: [{condition: trigger, id: melange}]
+    then:
+      - if: [{condition: state, entity_id: input_boolean.spa_v4_stoppe, state: "off"}]
+        then:
+          - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_fin_manuel}, data: {timestamp: "{{ (now().timestamp() + duree_manuel * 60) | int }}"}}
+          - {action: input_boolean.turn_off, target: {entity_id: input_boolean.spa_v4_auto_demande}}
+          - {action: homeassistant.turn_on, target: {entity_id: !input switch_power}}
+          - delay: {seconds: 3}
+          - {action: homeassistant.turn_on, target: {entity_id: !input switch_pompe}}
+          - {wait_template: "{{ is_state(switch_pompe, 'on') }}", timeout: {seconds: 10}}
+        else:
+          - action: "{{ notify_service }}"
+            data: {title: "SPA V4 - Melange refuse", message: "Le STOP est actif. Faites d'abord un Reset."}
+
+  # 6. Decision
+  - variables:
+      objectif: >-
+        {% set t = states(sensor_temperature) | float(seuil_temp_haut) %}
+        {% if paliers_actifs %}
+          {% set base = duree_bas if t < seuil_temp_bas else duree_moyen if t < seuil_temp_haut else duree_haut %}
+        {% else %}{% set base = duree_jour %}{% endif %}
+        {{ (base / 2 if mode_filtration == 'Eco' else base) + bonus }}
+      creneau: "{{ [((ecoule / (plage / nb_cycles)) | int) + 1, nb_cycles] | min }}"
+      utilisation: >-
+        {{ is_state(binary_chauffage, 'on') or is_state(switch_bulles, 'on')
+           or now().timestamp() - state_attr('input_datetime.spa_v4_fin_bulles', 'timestamp') | float(0)
+              < delai_post_utilisation * 60 }}
+      fin_manuel: "{{ state_attr('input_datetime.spa_v4_fin_manuel', 'timestamp') | float(0) }}"
+      auto: "{{ is_state('input_boolean.spa_v4_auto_demande', 'on') }}"
+      pompe_on: "{{ is_state(switch_pompe, 'on') }}"
+  # Le bonus restant ne depasse jamais ce qu'il reste a filtrer
+  - variables:
+      du_hors_plage: "{{ [states('input_number.spa_v4_bonus_hors_plage') | float(0), [objectif - fait, 0] | max] | min }}"
+  - {action: input_number.set_value, target: {entity_id: input_number.spa_v4_bonus_hors_plage}, data: {value: "{{ du_hors_plage | round(2) }}"}}
+  - variables:
+      manque: "{{ objectif * creneau / nb_cycles - fait }}"
+      urgence: "{{ dans_plage and objectif - fait > 0.5 and objectif - fait >= plage - ecoule }}"
+  - variables:
+      filtrer: >-
+        {{ mode_filtration in ['Automatique', 'Eco']
+           and (urgence
+                or (dans_plage and manque > 0.5 and (auto or manque >= duree_min or creneau == nb_cycles))
+                or (not dans_plage and du_hors_plage > 0.5)) }}
+  - variables:
+      decision: >-
+        {% if is_state('input_boolean.spa_v4_stoppe', 'on') %}stoppe
+        {% elif mode_filtration == 'Force' %}force
+        {% elif utilisation %}utilisation
+        {% elif pompe_on and fin_manuel > now().timestamp() %}manuel
+        {% elif mode_filtration == 'Inactif' %}inactif
+        {% elif filtrer %}filtration
+        {% else %}attente{% endif %}
+
+  # 7. Application
+  # Pompe eteinte : un ancien minuteur manuel ne doit pas rester en memoire
+  - if: [{condition: template, value_template: "{{ not pompe_on and fin_manuel >= 86400 }}"}]
+    then:
+      - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_fin_manuel}, data: {timestamp: 0}}
+  - if: [{condition: template, value_template: "{{ decision in ['force', 'filtration'] }}"}]
+    then:
+      - {action: input_boolean.turn_on, target: {entity_id: input_boolean.spa_v4_auto_demande}}
+      - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_fin_manuel}, data: {timestamp: 0}}
+      - if: [{condition: template, value_template: "{{ not pompe_on }}"}]
+        then:
+          - {action: homeassistant.turn_on, target: {entity_id: !input switch_power}}
+          - delay: {seconds: 3}
+          - {action: homeassistant.turn_on, target: {entity_id: !input switch_pompe}}
+          - {wait_template: "{{ is_state(switch_pompe, 'on') }}", timeout: {seconds: 10}}
+          - if: [{condition: template, value_template: "{{ notifications_debug }}"}]
+            then:
+              - action: "{{ notify_service }}"
+                data:
+                  title: "SPA V4 - Filtration"
+                  message: "{{ fait | round(0) | int }} / {{ objectif | round(0) | int }} min filtrees."
+
+  # Pompe allumee sans demande : demarrage du minuteur manuel
+  - if:
+      - condition: template
+        value_template: "{{ decision in ['attente', 'inactif'] and pompe_on and not auto and fin_manuel < 86400 }}"
+    then:
+      - {action: input_datetime.set_datetime, target: {entity_id: input_datetime.spa_v4_fin_manuel}, data: {timestamp: "{{ (now().timestamp() + duree_manuel * 60) | int }}"}}
+      - {action: input_select.select_option, target: {entity_id: input_select.spa_v4_etat}, data: {option: manuel}}
+      - action: "{{ notify_service }}"
+        data:
+          title: "SPA V4 - Pompe allumee hors programme"
+          message: "Coupure dans {{ duree_manuel }} min s'il n'y a ni chauffage ni bulles."
+      - stop: Minuteur manuel lance
+
+  # Coupure
+  - if:
+      - condition: template
+        value_template: >-
+          {{ pompe_on and (decision == 'stoppe'
+             or (decision in ['attente', 'inactif'] and (auto or 86400 <= fin_manuel <= now().timestamp()))) }}
+    then:
+      - {action: homeassistant.turn_off, target: {entity_id: !input switch_pompe}}
+      - {wait_template: "{{ is_state(switch_pompe, 'off') }}", timeout: {seconds: 10}}
+      - if:
+          - condition: template
+            value_template: >-
+              {{ is_state(switch_pompe, 'off') and (autoriser_extinction or decision == 'stoppe')
+                 and is_state(binary_chauffage, 'off') and is_state(switch_bulles, 'off') }}
+        then:
+          - delay: {seconds: 5}
+          - {action: homeassistant.turn_off, target: {entity_id: !input switch_power}}
+      - action: "{{ notify_service }}"
+        data:
+          title: "SPA V4 - Coupure"
+          message: >-
+            Raison : {{ 'STOP' if decision == 'stoppe' else 'filtration terminee' if auto else 'fin du minuteur manuel' }}.
+            {{ fait | round(0) | int }} / {{ objectif | round(0) | int }} min filtrees.
+            Pompe : {{ states(switch_pompe) }}, power : {{ states(switch_power) }}.
+
+  - if:
+      - condition: template
+        value_template: "{{ decision not in ['force', 'filtration'] and is_state(switch_pompe, 'off') }}"
+    then:
+      - {action: input_boolean.turn_off, target: {entity_id: input_boolean.spa_v4_auto_demande}}
+  - {action: input_select.select_option, target: {entity_id: input_select.spa_v4_etat}, data: {option: "{{ decision }}"}}
+
+  # 8. Bilan quotidien
+  - if: [{condition: trigger, id: bilan}]
+    then:
+      - action: "{{ notify_service }}"
+        data:
+          title: "SPA V4 - Bilan"
+          message: >-
+            Filtration {{ fait | round(0) | int }} / {{ objectif | round(0) | int }} min.
+            Bulles {{ bulles_min | round(0) | int }} min.
